@@ -1,0 +1,12 @@
+# The sdist should be able to run its own tests, including the operator scripts
+# that tests/README.md documents.
+include LICENSE README.md CHANGELOG.md
+include tests/README.md
+include tests/*.py
+include hermes_plivo_voice/plugin.yaml
+
+# Engineering notes and working documents are internal and never published.
+exclude CLAUDE_NOTES.md
+prune .internal-docs
+prune build_assets
+global-exclude *.pyc __pycache__ .DS_Store

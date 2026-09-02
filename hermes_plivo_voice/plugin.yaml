@@ -1,0 +1,82 @@
+name: plivo_voice-platform
+label: Plivo Voice
+kind: platform
+version: 0.1.0
+description: >
+  Plivo voice gateway adapter for Hermes Agent. Connects to Plivo Audio
+  Streaming over a bidirectional WebSocket (L16 PCM at 8 kHz) and relays a live
+  phone conversation, inbound or outbound, between a caller and the Hermes
+  agent, using Hermes' own speech-to-text, agent turn, and text-to-speech.
+  Supports barge-in, Silero VAD speech detection, keypad (DTMF) input relayed to
+  the agent, spoken-style reply shaping, whole-file and streaming
+  text-to-speech providers, per-caller allowlists, and callback signature
+  verification. Configuration is autonomous. The plugin serves its own answer
+  webhook and audio WebSocket, obtains a public URL from either a configured
+  host or a Cloudflare quick tunnel it launches and supervises, then configures
+  the Plivo application and phone number over the REST API, idempotently on
+  every start.
+author: Plivo
+requires_env:
+  - name: PLIVO_AUTH_ID
+    description: "Plivo account auth ID"
+    prompt: "Plivo Auth ID"
+    url: "https://cx.plivo.com/?utm_source=github&utm_medium=oss&utm_campaign=hermes-plivo-voice-gateway"
+    password: false
+  - name: PLIVO_AUTH_TOKEN
+    description: "Plivo account auth token"
+    prompt: "Plivo Auth Token"
+    url: "https://cx.plivo.com/?utm_source=github&utm_medium=oss&utm_campaign=hermes-plivo-voice-gateway"
+    password: true
+  - name: PLIVO_PHONE_NUMBER
+    description: "The voice-enabled Plivo number the agent answers"
+    prompt: "Plivo phone number (E.164, e.g. +14155550100)"
+    password: false
+optional_env:
+  - name: PLIVO_VOICE_PUBLIC_URL
+    description: "Public HTTPS base URL that Plivo reaches the plugin on, covering the answer webhook and the audio WebSocket. A server host or a named tunnel. When absent, the plugin launches a Cloudflare quick tunnel, which suits development only."
+    prompt: "Public base URL (or empty for an automatic dev tunnel)"
+    password: false
+  - name: PLIVO_VOICE_AUTO_WIRE
+    description: "Set to false to skip the automatic Plivo application and number wiring (default true)."
+    prompt: "Auto-wire Plivo at startup? (true/false)"
+    password: false
+  - name: PLIVO_VOICE_WS_PORT
+    description: "Local port the plugin's HTTP and WebSocket server binds (default 8791)."
+    prompt: "Media server port (default 8791)"
+    password: false
+  - name: PLIVO_VOICE_ALLOWED_USERS
+    description: "Comma-separated caller numbers allowed to reach the agent. Empty allows all. Caller ID is spoofable, so treat this as a filter rather than authentication."
+    prompt: "Allowed caller numbers (or empty for all)"
+    password: false
+  - name: PLIVO_VOICE_INSECURE_NO_SIGNATURE
+    description: "Set to true to accept answer callbacks without verifying the Plivo signature. Development only."
+    prompt: "Skip callback signature verification? (true/false)"
+    password: false
+  - name: PLIVO_VOICE_SILERO_MODEL
+    description: "Path to silero_vad.onnx, for an installation that cannot reach the copy inside faster-whisper. Also resolved from an installed silero-vad package or ~/.hermes/models/silero_vad.onnx. The plugin refuses to start when no model is found."
+    prompt: "Silero VAD model path (or empty)"
+    password: false
+  - name: PLIVO_VOICE_IDLE_TIMEOUT
+    description: "Seconds of caller silence after which the call ends, 0 to disable (default 60). Time while the agent is speaking does not count."
+    prompt: "Idle timeout in seconds (default 60)"
+    password: false
+  - name: PLIVO_VOICE_MAX_CALL_SECONDS
+    description: "Hard maximum call length in seconds, 0 to disable (default 600)."
+    prompt: "Maximum call length in seconds (default 600)"
+    password: false
+  - name: PLIVO_VOICE_MAX_CONCURRENT_CALLS
+    description: "Calls served at once, 0 to disable the limit (default 20). A caller beyond the limit hears a short message and the call ends."
+    prompt: "Maximum simultaneous calls (default 20)"
+    password: false
+  - name: PLIVO_VOICE_STREAMING_TTS
+    description: "true takes the reply as audio chunks as they are generated instead of a finished file, which is what a phone call wants (default false). Measured on 2026-08-28, this took the wait before a caller hears anything from 27 seconds to about 3. Requires a streaming-capable text-to-speech provider, and does not need ffmpeg."
+    prompt: "Take replies as streamed chunks? (default false)"
+    password: false
+  - name: PLIVO_VOICE_SYSTEM_PROMPT
+    description: "Per-turn guidance that keeps replies short and speakable. Replaces the built-in spoken-style instruction."
+    prompt: "Voice system prompt (or empty for the default)"
+    password: false
+  - name: PLIVO_VOICE_RAW_DUMP
+    description: "When set to a file path, appends raw inbound audio for offline analysis. Diagnostics only."
+    prompt: "Raw audio dump path (or empty to disable)"
+    password: false

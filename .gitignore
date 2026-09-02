@@ -1,0 +1,15 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+*.egg-info/
+build/
+dist/
+.env
+*.wav
+*.raw
+.DS_Store
+
+# Call recordings and diagnostic dumps. Never committed: raw inbound audio
+# is the caller speaking.
+demo/
