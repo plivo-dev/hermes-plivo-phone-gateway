@@ -1712,7 +1712,7 @@ def register(ctx) -> None:
         adapter_factory=_build_adapter,
         check_fn=_check_requirements,
         is_connected=_is_connected,
-        install_hint="pip install hermes-plivo-voice",
+        install_hint="pip install hermes-plivo-phone-gateway",
         required_env=REQUIRED_ENV,
         allowed_users_env=setup.ALLOWED_USERS_ENV,
         pii_safe=True,
