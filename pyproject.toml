@@ -3,7 +3,7 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "hermes-plivo-voice"
+name = "hermes-plivo-phone-gateway"
 dynamic = ["version"]
 description = "Real-time voice channel plugin for Hermes Agent over Plivo Audio Streaming. Phone conversations with the agent, inbound and outbound, with barge-in and keypad input."
 readme = "README.md"
