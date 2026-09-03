@@ -1,4 +1,4 @@
-# hermes-plivo-phone-gateway
+# hermes-plivo-voice
 
 Plivo voice channel for [Hermes Agent](https://github.com/NousResearch/hermes-agent). Real-time
 phone conversations with the agent over
@@ -32,7 +32,7 @@ channel. The plugin handles telephony and barge-in.
 ### 1. Install
 
 ```bash
-pip install hermes-plivo-phone-gateway
+pip install hermes-plivo-voice
 ```
 
 `hermes-plivo-tools` is installed alongside it and provides outbound calling.
@@ -167,7 +167,7 @@ removing the plugin:
 
 ```bash
 python -m hermes_plivo_voice.unwire
-pip uninstall hermes-plivo-phone-gateway
+pip uninstall hermes-plivo-voice
 ```
 
 ## Tests
