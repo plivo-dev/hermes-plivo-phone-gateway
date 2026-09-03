@@ -67,7 +67,7 @@ class OrderingTests(unittest.TestCase):
         with (
             patch.object(setup, "_get_scoped_secret", lambda n, d=None: ""),
             patch.object(setup, "answer_url_from_plivo", _never),
-            patch.object(doctor, "_load_hermes_env", lambda: None),
+            patch.object(doctor, "load_hermes_env", lambda: None),
         ):
             results = asyncio.run(doctor._collect())
         self.assertEqual(len(results), 1)
@@ -118,7 +118,7 @@ class SingleReadTests(unittest.TestCase):
             return setup.REACH_VERIFIED
 
         with (
-            patch.object(doctor, "_load_hermes_env", lambda: ""),
+            patch.object(doctor, "load_hermes_env", lambda: ""),
             patch.object(setup, "_get_scoped_secret", _secrets()),
             patch.object(setup, "answer_url_from_plivo", _read),
             patch.object(setup, "probe_public_url", _probe),
@@ -136,7 +136,7 @@ class EnvironmentNoteTests(unittest.TestCase):
         import asyncio
 
         with (
-            patch.object(doctor, "_load_hermes_env", lambda: "could not load"),
+            patch.object(doctor, "load_hermes_env", lambda: "could not load"),
             patch.object(setup, "_get_scoped_secret", lambda n, d=None: ""),
         ):
             results = asyncio.run(doctor._collect())
@@ -147,7 +147,7 @@ class EnvironmentNoteTests(unittest.TestCase):
         import asyncio
 
         with (
-            patch.object(doctor, "_load_hermes_env", lambda: ""),
+            patch.object(doctor, "load_hermes_env", lambda: ""),
             patch.object(setup, "_get_scoped_secret", lambda n, d=None: ""),
         ):
             results = asyncio.run(doctor._collect())

@@ -20,6 +20,7 @@ PKG = REPO / "hermes_plivo_voice"
 MANIFEST = PKG / "plugin.yaml"
 PYPROJECT = PKG.parent / "pyproject.toml"
 README = REPO / "README.md"
+OWNER = "plivo-dev"  # GitHub owner every link to this project must sit under
 
 
 def _env_names_in_code() -> set:
@@ -202,17 +203,23 @@ class QuickStartTests(unittest.TestCase):
         """A Homepage that 404s is the first thing a new reader meets."""
         pattern = r"github\.com/([\w-]+/[\w.-]+?)(?=[\s/)\"]|$)"
         def _ours(text):
+            # Keyed on the owner rather than the repository name, so renaming the
+            # repository does not make this test fail for the wrong reason. The
+            # upstream Hermes link lives under a different owner and is excluded.
             return {
                 m for m in re.findall(pattern, text, flags=re.MULTILINE)
-                if "hermes-plivo-voice" in m
+                if m.startswith(f"{OWNER}/")
             }
         in_pyproject = _ours(PYPROJECT.read_text())
         in_readme = _ours(README.read_text())
         self.assertTrue(in_pyproject, "pyproject names no repository for this project")
-        self.assertEqual(
-            in_pyproject, in_readme,
-            "the README and pyproject point at different repositories",
-        )
+        # PyPI renders the pyproject URLs in the sidebar, so the README does not
+        # have to link back to the repository. It just must not name a different one.
+        if in_readme:
+            self.assertEqual(
+                in_pyproject, in_readme,
+                "the README and pyproject point at different repositories",
+            )
 
 
 class PackagedFileTests(unittest.TestCase):

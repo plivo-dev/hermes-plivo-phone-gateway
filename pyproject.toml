@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "hermes-plivo-voice"
 dynamic = ["version"]
-description = "Plivo voice gateway adapter for Hermes Agent. Connects to Plivo Audio Streaming over a bidirectional WebSocket and relays a live phone conversation, inbound or outbound, between a caller and the Hermes agent. Supports barge-in, keypad (DTMF) input, per-caller allowlists, callback signature verification, and autonomous Plivo configuration on every start."
+description = "Real-time voice channel plugin for Hermes Agent over Plivo Audio Streaming. Phone conversations with the agent, inbound and outbound, with barge-in and keypad input."
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.10"
@@ -41,6 +41,9 @@ classifiers = [
 dependencies = [
     # Matches the Hermes runtime pin, which documents the CVEs that floor fixes.
     "aiohttp>=3.14.1",
+    # Outbound calling. Stdlib-only, so this adds no transitive dependencies,
+    # and it still has to be enabled in Hermes like any other plugin.
+    "hermes-plivo-tools>=0.1.0",
     # audioop left the stdlib in 3.13. The replacement package still provides a
     # module named 'audioop', so the import sites need no version branching.
     "audioop-lts>=0.2.1; python_version>='3.13'",
@@ -52,10 +55,10 @@ dependencies = [
 silero = ["onnxruntime>=1.17", "numpy>=1.24"]
 
 [project.urls]
-Homepage = "https://github.com/plivo-dev/hermes-plivo-voice-gateway"
-Repository = "https://github.com/plivo-dev/hermes-plivo-voice-gateway"
-Issues = "https://github.com/plivo-dev/hermes-plivo-voice-gateway/issues"
-Changelog = "https://github.com/plivo-dev/hermes-plivo-voice-gateway/blob/main/CHANGELOG.md"
+Homepage = "https://github.com/plivo-dev/hermes-plivo-phone-gateway"
+Repository = "https://github.com/plivo-dev/hermes-plivo-phone-gateway"
+Issues = "https://github.com/plivo-dev/hermes-plivo-phone-gateway/issues"
+Changelog = "https://github.com/plivo-dev/hermes-plivo-phone-gateway/blob/main/CHANGELOG.md"
 "Plivo Voice API" = "https://www.plivo.com/docs/voice/"
 "Hermes Agent" = "https://github.com/NousResearch/hermes-agent"
 

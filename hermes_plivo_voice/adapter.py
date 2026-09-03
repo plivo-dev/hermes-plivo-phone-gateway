@@ -1702,7 +1702,7 @@ def _check_requirements() -> bool:
 
 
 def register(ctx) -> None:
-    # No outbound tool here. The Plivo tools package owns make_call, and this
+    # No outbound tool here. The Plivo tools plugin owns make_call, and this
     # plugin only tells it where an agent-placed call should be answered, via
     # hermes_plivo_voice.package_utils. Shipping a second tool would mean two
     # implementations of the same thing, drifting apart.

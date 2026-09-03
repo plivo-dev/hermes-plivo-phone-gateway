@@ -14,6 +14,7 @@ import sys
 from typing import List, Tuple
 
 from . import setup, utils
+from .utils import load_hermes_env
 
 OK = "ok"
 WARN = "warn"
@@ -106,39 +107,9 @@ def _allowlist() -> Result:
     return OK, "allowlist", f"{len(entries)} caller(s) permitted"
 
 
-def _load_hermes_env() -> str:
-    """Read ``HERMES_HOME/.env`` the way the gateway does.
-
-    Hermes loads it at startup, so a plugin never has to. Run standalone nothing
-    has, and every credential check would report missing. Returns a note when it
-    could not be loaded, because otherwise the credential check blames the user
-    for a file this never read.
-    """
-    try:
-        from hermes_cli.env_loader import load_hermes_dotenv  # type: ignore
-
-        load_hermes_dotenv()
-        return ""
-    except Exception as exc:
-        first = f"{type(exc).__name__}: {exc}"
-    try:
-        import os
-
-        from dotenv import load_dotenv
-
-        home = os.environ.get("HERMES_HOME") or os.path.expanduser("~/.hermes")
-        load_dotenv(os.path.join(home, ".env"), override=False)
-        return ""
-    except Exception as exc:
-        return (
-            f"could not load the Hermes environment, so anything below may be "
-            f"reported missing when it is only unread ({first}, then {exc})"
-        )
-
-
 async def _collect() -> List[Result]:
     results: List[Result] = []
-    note = _load_hermes_env()
+    note = load_hermes_env()
     if note:
         results.append((WARN, "environment", note))
     results.append(_credentials())

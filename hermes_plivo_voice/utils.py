@@ -165,3 +165,31 @@ def verify_request(request, params: Dict[str, str], auth_token: str, public_url:
         headers.get(V2_NONCE_HEADER),
         auth_token,
     )
+
+
+def load_hermes_env() -> str:
+    """Read ``HERMES_HOME/.env`` the way the gateway does.
+
+    Hermes loads it at startup, so a plugin never has to. The standalone
+    commands run outside the gateway, where nothing has, and every credential
+    would read as missing. Returns a note when it could not be loaded, because
+    a silent failure blames the reader for a file that was never opened.
+    """
+    try:
+        from hermes_cli.env_loader import load_hermes_dotenv  # type: ignore
+
+        load_hermes_dotenv()
+        return ""
+    except Exception as exc:
+        first = f"{type(exc).__name__}: {exc}"
+    try:
+        from dotenv import load_dotenv
+
+        home = os.environ.get("HERMES_HOME") or os.path.expanduser("~/.hermes")
+        load_dotenv(os.path.join(home, ".env"), override=False)
+        return ""
+    except Exception as exc:
+        return (
+            f"could not load the Hermes environment, so anything below may be "
+            f"reported missing when it is only unread ({first}, then {exc})"
+        )

@@ -16,7 +16,7 @@ conversation with a Hermes agent.
 - Voice calls over Plivo Audio Streaming, L16 PCM at 8 kHz in both directions,
   bridged to Hermes' speech recognition, agent turn, and speech synthesis.
   Inbound is answered by this plugin alone. Outbound is placed by the
-  `make_call` tool in the `hermes-plivo` package, which asks this plugin at call
+  `make_call` tool in the `hermes-plivo-tools` plugin, which asks this plugin at call
   time where to answer it, and opens the conversation so the person who answered
   is not met with silence
 - Barge-in, so speaking over the agent stops its playback and flushes Plivo's

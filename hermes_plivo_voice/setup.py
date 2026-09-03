@@ -969,7 +969,7 @@ async def unwire() -> bool:
     """Detach the number from this plugin's application and clear its answer URL.
 
     Provisioning runs on connect and has no counterpart, so uninstalling the
-    package leaves Plivo still pointing at a gateway that no longer exists. Every
+    plugin leaves Plivo still pointing at a gateway that no longer exists. Every
     call then reaches a dead URL, and the next plugin to want that number is
     refused because an application it did not create holds it.
 

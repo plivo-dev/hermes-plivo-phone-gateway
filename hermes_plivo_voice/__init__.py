@@ -1,7 +1,7 @@
 """Real-time voice channel for Hermes Agent over Plivo.
 
 A caller dials a Plivo number and holds a live two-way conversation with the
-agent. This package provides the telephony transport only.
+agent. This plugin handles telephony and barge-in.
 """
 
 from __future__ import annotations
