@@ -8,7 +8,7 @@ dynamic = ["version"]
 description = "Real-time voice channel plugin for Hermes Agent over Plivo Audio Streaming. Phone conversations with the agent, inbound and outbound, with barge-in and keypad input."
 readme = "README.md"
 license = { text = "MIT" }
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 authors = [{ name = "Plivo" }]
 keywords = [
     "plivo",
@@ -47,12 +47,13 @@ dependencies = [
     # audioop left the stdlib in 3.13. The replacement package still provides a
     # module named 'audioop', so the import sites need no version branching.
     "audioop-lts>=0.2.1; python_version>='3.13'",
+    # Silero voice activity detection. make_endpointer has no fallback by
+    # design, because a loudness threshold cuts callers off quietly, so the
+    # plugin refuses to start without these two and they are not optional.
+    # Hermes supplies them only through its own optional [voice] extra.
+    "numpy>=1.24",
+    "onnxruntime>=1.17",
 ]
-
-[project.optional-dependencies]
-# Only for an install that cannot reach the Silero model inside faster-whisper,
-# which Hermes' default speech recognition already provides.
-silero = ["onnxruntime>=1.17", "numpy>=1.24"]
 
 [project.urls]
 Homepage = "https://github.com/plivo-dev/hermes-plivo-phone-gateway"
@@ -84,6 +85,12 @@ line-length = 100
 [tool.ruff.lint]
 # Pinned explicitly so a ruff upgrade cannot change what CI enforces.
 select = ["E4", "E7", "E9", "F", "B", "SIM", "I", "RUF", "ASYNC"]
+# ASYNC109 prefers asyncio.timeout at the call site over a timeout parameter.
+# It began firing when requires-python rose to 3.11, because ruff reads the
+# floor to decide whether asyncio.timeout exists. The three functions it names
+# sit on the live call path, so the rewrite belongs in its own change rather
+# than riding along with a dependency fix.
+ignore = ["ASYNC109"]
 
 [tool.ruff.lint.per-file-ignores]
 # The end-to-end scripts are operator tools, run by hand against a live gateway

@@ -21,11 +21,11 @@ channel. The plugin handles telephony and barge-in.
 
 | | |
 |---|---|
-| Hermes Agent | With the gateway. Python 3.10 or later |
+| Hermes Agent | With the gateway and its `voice` extra, which carries the speech-detection model. Python 3.11 or later |
 | Plivo | An account and a voice-enabled number |
 | `ffmpeg` | Only when `PLIVO_VOICE_STREAMING_TTS` is `false`, which is the default |
 
-`cloudflared` and the Silero model are fetched automatically when needed.
+`cloudflared` is fetched automatically when no public URL is configured.
 
 ## Installation
 

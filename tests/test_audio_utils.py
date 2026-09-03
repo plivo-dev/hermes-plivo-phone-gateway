@@ -187,7 +187,7 @@ class NoEnergyFallbackTests(unittest.TestCase):
             audio_utils.make_endpointer(16000)
         msg = str(caught.exception)
         self.assertIn("PLIVO_VOICE_SILERO_MODEL", msg)
-        self.assertIn("hermes-plivo-phone-gateway[silero]", msg)
+        self.assertIn("pip install silero-vad", msg)
 
     def test_make_endpointer_takes_no_energy_threshold(self):
         """The argument is gone, so a caller cannot reintroduce the old path."""

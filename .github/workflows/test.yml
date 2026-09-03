@@ -11,7 +11,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.10", "3.11", "3.12", "3.13"]
+        # 3.10 is absent because Hermes requires >=3.11, so the job could
+        # only ever fail at the Hermes install step.
+        python-version: ["3.11", "3.12", "3.13"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -22,11 +24,15 @@ jobs:
       # The adapter subclasses BasePlatformAdapter, so most of the suite needs
       # Hermes importable. Hermes refuses to build a wheel and installs editable
       # only, hence the clone.
+      #
+      # The [voice] extra is not optional here. It carries faster-whisper, whose
+      # bundled asset is where the Silero VAD model comes from on a normal
+      # install, and the endpointer has no fallback when the model is absent.
       - name: Install Hermes
         run: |
           python -m pip install --upgrade pip
           git clone --depth 1 https://github.com/NousResearch/hermes-agent.git "$RUNNER_TEMP/hermes"
-          python -m pip install -e "$RUNNER_TEMP/hermes"
+          python -m pip install -e "$RUNNER_TEMP/hermes[voice]"
 
       - name: Install
         run: |

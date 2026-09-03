@@ -384,10 +384,9 @@ class SileroEndpointer(Endpointer):
 
 
 SILERO_HINT = (
-    "the Silero voice activity model could not be loaded. It normally comes from the "
-    "faster-whisper package that Hermes' speech-to-text installs. Install the extra with "
-    "pip install 'hermes-plivo-phone-gateway[silero]', or point PLIVO_VOICE_SILERO_MODEL at a "
-    "Silero ONNX file."
+    "the Silero voice activity model could not be loaded. The model file normally arrives "
+    "with the faster-whisper package that Hermes' speech-to-text installs. Run "
+    "pip install silero-vad, or point PLIVO_VOICE_SILERO_MODEL at a Silero ONNX file."
 )
 
 
