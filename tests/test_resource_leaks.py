@@ -6,6 +6,7 @@ leak here is unbounded over the lifetime of a long-running gateway.
 """
 
 import asyncio
+import struct
 import unittest
 from unittest.mock import patch
 
@@ -526,3 +527,64 @@ class BargeInRequiresAudibleAudioTests(unittest.TestCase):
         call.audio_started = True
         call.begin_turn()
         self.assertFalse(call.audio_started)
+
+
+class _RecordsWhatItSees:
+    """Endpointer stub that records the peak amplitude handed to is_speech."""
+
+    model_based = True
+    in_speech = False
+
+    def __init__(self) -> None:
+        self.peaks: list = []
+
+    def is_speech(self, frame: bytes) -> bool:
+        self.peaks.append(max(abs(v) for v in struct.unpack(f"<{len(frame)//2}h", frame)) if frame else 0)
+        return False
+
+    def feed(self, frame: bytes):
+        return None
+
+    def reset(self) -> None:
+        pass
+
+
+class BargeInSeesNormalisedAudioTests(unittest.TestCase):
+    """The barge-in check and the transcriber must read the same level.
+
+    normalize_peak was applied only to the endpointed utterance on its way to
+    speech-to-text, so on a quiet line Silero returned about 0.00 for frames it
+    later transcribed correctly, and barge-in never fired on a real call.
+    """
+
+    def test_the_frame_handed_to_is_speech_is_lifted(self):
+        probe = _RecordsWhatItSees()
+        calls: dict = {}
+
+        async def go():
+            quiet = b"\xd0\x01" * 160  # peak 464, about 1.4 percent of full scale
+            frames = [_start_frame("cu-1", "s1")] + [_media_frame(quiet, i) for i in range(2, 12)]
+            ws = _ScriptedWS(frames)
+
+            def arm(call):
+                call.endpointer = probe
+                call.streaming = True
+                call.audio_started = True
+                call.barge_in = lambda: asyncio.sleep(0)
+
+            with patch.object(web, "WebSocketResponse", lambda **kw: ws):
+                await adapter.run_media_ws(
+                    object(),
+                    settings=adapter.SessionSettings(),
+                    calls=calls,
+                    endpointer_factory=_RecordsWhatItSees,
+                    on_utterance=lambda call, pcm: asyncio.sleep(0),
+                    on_call_start=arm,
+                )
+
+        asyncio.run(go())
+        self.assertTrue(probe.peaks, "is_speech was never reached")
+        self.assertGreater(
+            max(probe.peaks), 4000,
+            "the barge-in check received the raw quiet frame instead of a normalised one",
+        )

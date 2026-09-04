@@ -179,6 +179,7 @@ class SessionSettings:
     stt_rate: int = 16000
     barge_frames_needed: int = 4  # consecutive hot frames before interrupting
     min_speech_ratio: float = 0.2  # skip an utterance that was mostly not speech
+    stt_norm_peak: int = 9830  # level the transcriber and the barge-in check share
     raw_dump_path: str = ""  # if set, append raw 8k L16 for offline analysis
     idle_timeout: float = 60.0  # end the call after this much silence; 0 disables
     max_call_seconds: float = 600.0  # hard cap on call length; 0 disables
@@ -558,7 +559,13 @@ async def run_media_ws(
                 # streaming sink opens at the start of the turn, so without
                 # audio_started a stalled model leaves the caller unheard.
                 if (call.speaking or call.streaming) and call.audio_started:
-                    if call.endpointer.is_speech(pcm_stt):
+                    # Lifted to the same level the transcriber gets. A quiet line
+                    # left this check reading the raw frame while speech-to-text
+                    # read a normalised utterance, so Silero returned about 0.00
+                    # on audio it transcribed correctly and barge-in never fired.
+                    if call.endpointer.is_speech(
+                        audio_utils.normalize_peak(pcm_stt, settings.stt_norm_peak)
+                    ):
                         call.barge_frames += 1
                         if call.barge_frames >= settings.barge_frames_needed:
                             logger.info("[plivo_voice] barge-in detected (caller spoke over agent)")
@@ -658,6 +665,7 @@ class PlivoVoiceAdapter(BasePlatformAdapter):
         self._settings = SessionSettings(
             stt_rate=self._stt_rate,
             barge_frames_needed=BARGE_FRAMES,
+            stt_norm_peak=self._stt_norm_peak,
             raw_dump_path=utils.env("PLIVO_VOICE_RAW_DUMP"),
             min_speech_ratio=MIN_SPEECH_RATIO,
             idle_timeout=float(utils.env("PLIVO_VOICE_IDLE_TIMEOUT", "60")),

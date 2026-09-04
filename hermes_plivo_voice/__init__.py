@@ -6,7 +6,7 @@ agent. This plugin handles telephony and barge-in.
 
 from __future__ import annotations
 
-__version__ = "0.1.1"
+__version__ = "0.1.2"
 
 
 def register(ctx) -> None:
