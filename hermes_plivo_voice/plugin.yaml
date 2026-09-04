@@ -1,7 +1,7 @@
 name: plivo_voice-platform
 label: Plivo Voice
 kind: platform
-version: 0.1.2
+version: 0.1.3
 description: >
   Plivo voice gateway adapter for Hermes Agent. Connects to Plivo Audio
   Streaming over a bidirectional WebSocket (L16 PCM at 8 kHz) and relays a live

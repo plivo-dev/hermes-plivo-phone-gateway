@@ -185,7 +185,6 @@ ruff check .
 - One Plivo number answers through one application, leaving the voice and SMS plugins unable
   to share a number
 - Reply length is requested in the per-turn prompt, not enforced
-- With `PLIVO_VOICE_STREAMING_TTS` set to `true`, the end-of-call marker is spoken aloud
 - Speech providers are global Hermes settings, and changing one affects every channel
 
 ## License

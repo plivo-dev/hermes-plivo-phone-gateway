@@ -207,3 +207,35 @@ class TelephonyToolsPromptTests(unittest.TestCase):
     def test_it_says_searching_is_wasted_rather_than_merely_unavailable(self):
         """Absence alone did not stop the loop, so the cost is stated."""
         self.assertIn("spends the caller's time", adapter.DEFAULT_VOICE_PROMPT.lower())
+
+
+class TheEndCallMarkerIsNotSpokenTests(unittest.TestCase):
+    """The caller must not hear the marker that ends their call.
+
+    The marker used to be [[end_call]], which was ours alone and which nothing
+    in Hermes stripped. prepare_tts_text removed it, but Hermes calls that only
+    on the whole-file speech path, so with streaming enabled the agent said
+    "end call" aloud before hanging up. A <think> block is stripped by
+    prepare_spoken_text, which every speech path uses.
+    """
+
+    def _cleaner(self):
+        try:
+            from tools.tts_text_normalize import prepare_spoken_text
+        except Exception:  # pragma: no cover - Hermes absent
+            self.skipTest("Hermes speech cleaner unavailable")
+        return prepare_spoken_text
+
+    def test_the_marker_is_removed_before_speech(self):
+        clean = self._cleaner()
+        spoken = clean(f"Goodbye. {adapter.END_CALL_MARKER}", max_chars=None)
+        self.assertNotIn("end_call", spoken)
+        self.assertIn("Goodbye", spoken)
+
+    def test_the_marker_still_survives_for_detection(self):
+        """Stripping it before the adapter sees it would leave calls never ending."""
+        reply = f"Goodbye. {adapter.END_CALL_MARKER}"
+        self.assertIn(adapter.END_CALL_MARKER, reply)
+
+    def test_the_prompt_still_tells_the_model_the_marker(self):
+        self.assertIn(adapter.END_CALL_MARKER, adapter.DEFAULT_VOICE_PROMPT)

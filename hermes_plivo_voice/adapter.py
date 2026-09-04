@@ -62,8 +62,9 @@ DEFAULT_VOICE_PROMPT = (
     "You are talking to the caller on a live phone call, and your reply is read "
     "aloud by text-to-speech. Answer in one or two short spoken sentences. Take "
     "a third only when the answer would be wrong without it, and never take a "
-    "fourth. Keep the whole reply under forty words, because anything longer "
-    "runs past half a minute of speech and the caller will talk over it. Do not "
+    "fourth. When the full answer needs more than that, say the part that answers "
+    "the question, then ask whether to carry on, so the caller decides instead of "
+    "waiting through it. Do not "
     "list options or explain your reasoning, just answer, and offer the detail "
     "if they ask for it. Do not pad a short answer out to fill the space. Use plain "
     "conversational language with no "
@@ -75,10 +76,16 @@ DEFAULT_VOICE_PROMPT = (
     "this call or for sending a message, and searching for one only spends the "
     "caller's time."
 )
-# Stripped in prepare_tts_text, which Hermes calls only on the whole-file speech
-# path. With streaming on the marker is spoken, and the adapter cannot intercept
-# it because the streaming hooks carry audio rather than text.
-END_CALL_MARKER = "[[end_call]]"
+# A <think> block, because Hermes strips those on EVERY speech path through
+# prepare_spoken_text, including voice-mode streaming. The previous marker,
+# [[end_call]], was ours alone and nothing stripped it, so with streaming on the
+# caller heard the agent say "end call" before the hangup. prepare_tts_text does
+# strip it, but Hermes calls that only on the whole-file path.
+#
+# Detection still works because the reply content the adapter inspects is not
+# passed through the speech cleaner. The strip at gateway/platforms/base.py:4105
+# lives inside prepare_tts_text, a text-to-speech method, not the reply path.
+END_CALL_MARKER = "<think>end_call</think>"
 CLOSING_WHEN_AGENT_SAYS_NOTHING = "Goodbye."
 
 DEFAULT_VOICE_PROMPT += (
