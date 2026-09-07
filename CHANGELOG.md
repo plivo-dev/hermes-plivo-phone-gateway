@@ -6,6 +6,17 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.1]
+
+### Fixed
+
+- The outbound destination check reached its allowlist through the adapter,
+  which imports the gateway, so it raised `ModuleNotFoundError` wherever the
+  gateway was absent. `make_call` treats anything without `plivo_block_call` as
+  an optional hint, so the check skipped silently and the call was placed. For a
+  cost and abuse gate that is the one way it must not fail. It now reads the
+  variable directly, and a test asserts the module never imports the adapter
+
 ## [0.2.0]
 
 ### Changed

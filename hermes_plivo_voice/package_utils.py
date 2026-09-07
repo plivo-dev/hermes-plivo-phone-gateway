@@ -203,9 +203,16 @@ def check_destination(number: str) -> None:
     its own answer URL is not governed by this allowlist and does not consult
     it.
     """
-    from .adapter import allowed_destinations_setting
+    # Read through utils rather than the adapter. The adapter imports the
+    # gateway, so reaching the list through it made this raise
+    # ModuleNotFoundError wherever the gateway is absent, and the caller treats
+    # anything without ``plivo_block_call`` as an optional hint. The gate would
+    # then have skipped silently, which for a cost and abuse check is the one
+    # failure it must not have.
+    from . import utils
 
-    allowed = {n.strip() for n in allowed_destinations_setting().split(",") if n.strip()}
+    raw = utils.env(setup.ALLOWED_DESTINATIONS_ENV)
+    allowed = {n.strip() for n in raw.split(",") if n.strip()}
     if not allowed:
         raise DestinationRefused(
             f"{setup.ALLOWED_DESTINATIONS_ENV} is unset, so this gateway refuses every "

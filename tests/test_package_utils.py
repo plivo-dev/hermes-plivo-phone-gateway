@@ -9,6 +9,8 @@ uses urllib.request. An async entry point would force it to run an event loop it
 does not otherwise need.
 """
 import json
+import os
+import pathlib
 import unittest
 import unittest.mock
 from unittest.mock import patch
@@ -411,3 +413,44 @@ class RejectedCredentialTests(unittest.TestCase):
         p1, p2 = self._with_status(500)
         with p1, p2:
             self.assertIsNone(package_utils.answer_for_outbound())
+
+
+class CheckDestinationIsolationTests(unittest.TestCase):
+    """The gate must work without the gateway on the path.
+
+    It reached the list through the adapter, which imports the gateway, so
+    outside a Hermes install it raised ModuleNotFoundError. The tools package
+    treats anything without ``plivo_block_call`` as an optional hint, so the
+    gate skipped silently and the call was placed. Found against the published
+    0.2.0 artifact in a bare virtualenv.
+    """
+
+    def test_the_module_does_not_import_the_adapter(self):
+        source = (
+            pathlib.Path(package_utils.__file__).read_text()
+        )
+        self.assertNotIn(
+            "from .adapter import", source,
+            "reaching the allowlist through the adapter drags the gateway in",
+        )
+
+    def test_an_unset_list_refuses(self):
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop(setup.ALLOWED_DESTINATIONS_ENV, None)
+            with self.assertRaises(package_utils.DestinationRefused):
+                package_utils.check_destination("919448678165")
+
+    def test_a_listed_number_passes_written_either_way(self):
+        with patch.dict(os.environ, {setup.ALLOWED_DESTINATIONS_ENV: "919448678165"}):
+            package_utils.check_destination("919448678165")
+            package_utils.check_destination("+919448678165")
+
+    def test_an_unlisted_number_refuses(self):
+        with (
+            patch.dict(os.environ, {setup.ALLOWED_DESTINATIONS_ENV: "919448678165"}),
+            self.assertRaises(package_utils.DestinationRefused),
+        ):
+            package_utils.check_destination("14155559999")
+
+    def test_the_refusal_is_one_the_caller_must_honour(self):
+        self.assertTrue(package_utils.DestinationRefused.plivo_block_call)
