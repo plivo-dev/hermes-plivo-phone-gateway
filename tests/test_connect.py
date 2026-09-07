@@ -758,15 +758,19 @@ class TtsReportingTests(unittest.TestCase):
 
 
 class AllowlistFormatWarningTests(unittest.TestCase):
-    """A number written with a leading plus is accepted here and refused later.
+    """A leading plus is reported, and is no longer the failure it once was.
 
-    ``_caller_allowed`` compares with the plus stripped, so the call is answered
-    and a stream opens. Hermes then authorizes the session against the principal
-    Plivo reported, which carries no plus, and compares it literally. The caller
-    hears a call that connects and never replies, and the only trace is an
-    ``Unauthorized user`` line from a different subsystem.
+    It used to answer the call and then lose it. ``_caller_allowed`` compares
+    with the plus stripped, so the call connected, and Hermes then authorized
+    the session against the principal Plivo reported, which carries no plus,
+    comparing it literally. The caller heard a call that connected and never
+    replied, and the only trace was an ``Unauthorized user`` line from a
+    different subsystem. It cost a live call on 2026-08-28.
 
-    Cost a live call on 2026-08-28, which is why startup says so.
+    The plugin now owns the access decision, so the gateway runs no literal
+    comparison of its own and the plus is cosmetic. Startup still names it,
+    because digits only is the documented form and a silent difference between
+    what was written and what matched is worth one line.
     """
 
     def _connect_with(self, allowed):
@@ -791,10 +795,10 @@ class AllowlistFormatWarningTests(unittest.TestCase):
             asyncio.run(go())
         return "\n".join(captured.output)
 
-    def test_a_prefixed_entry_is_warned_about(self):
+    def test_a_prefixed_entry_is_reported(self):
         logs = self._connect_with({"+919448678165"})
-        self.assertIn("WARNING", logs)
         self.assertIn("leading plus", logs)
+        self.assertIn("match either way", logs)
 
     def test_the_warning_names_the_variable_to_change(self):
         logs = self._connect_with({"+919448678165"})

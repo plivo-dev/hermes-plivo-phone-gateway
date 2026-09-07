@@ -39,17 +39,42 @@ class AllowlistCheckTests(unittest.TestCase):
     def test_digits_only_passes(self):
         self.assertEqual(self._check("919448678165")[0], doctor.OK)
 
-    def test_a_leading_plus_fails(self):
-        """The failure it prevents is a call that connects and never replies."""
-        state, _, detail = self._check("+919448678165")
-        self.assertEqual(state, doctor.FAIL)
-        self.assertIn("digits only", detail)
+    def test_a_leading_plus_passes_now_that_the_plugin_owns_the_decision(self):
+        """The plugin compares with the plus stripped, and the gateway no longer
+        runs a literal comparison of its own, so a plus is cosmetic rather than
+        the cause of a call that connects and never replies."""
+        self.assertEqual(self._check("+919448678165")[0], doctor.OK)
 
     def test_an_empty_allowlist_warns_rather_than_fails(self):
         self.assertEqual(self._check("")[0], doctor.WARN)
 
-    def test_a_mixed_allowlist_fails(self):
-        self.assertEqual(self._check("919448678165,+14155550100")[0], doctor.FAIL)
+    def test_a_mixed_allowlist_passes(self):
+        self.assertEqual(self._check("919448678165,+14155550100")[0], doctor.OK)
+
+    def test_a_bare_star_fails_because_it_matches_nothing(self):
+        state, _, detail = self._check("*")
+        self.assertEqual(state, doctor.FAIL)
+        self.assertIn("matches no number", detail)
+
+
+class DestinationCheckTests(unittest.TestCase):
+    """Outbound is reported separately because its empty default is the opposite."""
+
+    def _check(self, value):
+        from hermes_plivo_voice import adapter
+        with patch.object(adapter, "allowed_destinations_setting", lambda: value):
+            return doctor._destinations()
+
+    def test_an_empty_outbound_list_warns_that_no_call_can_be_placed(self):
+        state, _, detail = self._check("")
+        self.assertEqual(state, doctor.WARN)
+        self.assertIn("cannot place a call", detail)
+
+    def test_listed_destinations_pass(self):
+        self.assertEqual(self._check("919448678165")[0], doctor.OK)
+
+    def test_a_bare_star_fails(self):
+        self.assertEqual(self._check("*")[0], doctor.FAIL)
 
 
 class OrderingTests(unittest.TestCase):

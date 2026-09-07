@@ -6,6 +6,54 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.0]
+
+### Changed
+
+- **`PLIVO_VOICE_ALLOWED_USERS` no longer permits outbound calls.** It governs
+  who may call the agent. `PLIVO_VOICE_ALLOWED_DESTINATIONS` governs who the
+  agent may call, and the two lists are independent, so a number in one is not
+  permitted by the other. An installation that placed outbound calls under the
+  inbound list has to name those numbers in the new variable before outbound
+  works again. One list served both directions before, which meant restricting
+  who could call in also restricted who could be called
+- An empty inbound list still admits every caller. An empty outbound list
+  refuses every call, because an outbound call spends money and rings a
+  stranger, where an unexpected inbound call only spends tokens
+- This plugin now decides access itself rather than leaving it to the gateway,
+  which is what makes the two lists possible. The gateway is handed one variable
+  name and compares the principal against it, so it cannot tell a caller dialling
+  in from a number the agent dialled. Access is unchanged while both lists are
+  empty
+- A leading `+` on an allowlist entry is reported at startup rather than warned
+  about, and no longer fails `hermes plivo doctor`. Entries match either way now
+  that the gateway runs no literal comparison of its own. Digits only remains
+  the documented form
+- `make_call` in `hermes-plivo-tools` asks this plugin whether a destination is
+  permitted before contacting Plivo. A refused number previously reached Plivo,
+  rang the person, and was hung up by the answer webhook after the account had
+  been billed
+
+### Added
+
+- `hermes plivo doctor` reports a row per direction, because an unset inbound
+  list admits everyone while an unset outbound list refuses everyone, and one
+  row would have to describe both
+- A bare `*` in either list fails the doctor and warns at startup. No wildcard
+  exists, so it is matched literally and matches no number, which on the
+  outbound list reads as the opposite of what it does
+- The listening heartbeat reports peak levels, how many frames passed the speech
+  threshold, and the longest consecutive speech streak, instead of the last
+  frame's probability. The final frame of a ten-second window is almost always
+  silence, so its probability said nothing about whether the caller was heard
+
+### Fixed
+
+- The README claimed `platform_toolsets` was required for a caller to reach any
+  tool, and that a plugin platform resolved to an empty toolset list. A plugin's
+  toolsets are enabled by default, so the Plivo tools are reachable with or
+  without an entry
+
 ## [0.1.0]
 
 First release. A caller dials a Plivo number and holds a live two-way

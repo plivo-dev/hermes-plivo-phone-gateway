@@ -35,7 +35,14 @@ class _Request:
         return dict(self._body)
 
 
-def _adapter(public_base=BASE):
+# The numbers this suite dials on an outbound leg. Outbound refuses an empty
+# list, so a fixture that left it empty would fail every outbound test on
+# authorization before it reached what the test is actually about. Tests that
+# exercise the outbound allowlist itself pass their own set.
+_DIALLED = {"919448678165", "14155550101"}
+
+
+def _adapter(public_base=BASE, *, destinations=_DIALLED):
     with (
         patch.object(adapter, "Platform", lambda n: n),
         patch.object(adapter.BasePlatformAdapter, "__init__", lambda self, **kw: None),
@@ -45,6 +52,7 @@ def _adapter(public_base=BASE):
     a._public_base = public_base
     a._insecure_no_signature = False
     a._allowed_callers = set()
+    a._allowed_destinations = set(destinations)
     return a
 
 
@@ -200,7 +208,7 @@ class OutboundDirectionTests(unittest.TestCase):
     OURS = "+14155550100"
     THEM = "+919448678165"
 
-    def _answer_with(self, direction, *, allowed=None):
+    def _answer_with(self, direction, *, allowed=None, destinations=None):
         body = {
             "CallUUID": "cu-out-1",
             "From": self.OURS,
@@ -212,7 +220,7 @@ class OutboundDirectionTests(unittest.TestCase):
         request = _Request(
             body, {"X-Plivo-Signature-V3": sig, utils.V3_NONCE_HEADER: "n1"}
         )
-        a = _adapter()
+        a = _adapter(**({} if destinations is None else {"destinations": destinations}))
         if allowed is not None:
             a._allowed_callers = set(allowed)
         a._callers = {}
@@ -238,9 +246,25 @@ class OutboundDirectionTests(unittest.TestCase):
         a, _resp = self._answer_with("")
         self.assertEqual(a._callers["cu-out-1"][0], self.OURS)
 
-    def test_the_allowlist_is_applied_to_the_person_called(self):
-        _a, resp = self._answer_with("outbound", allowed={"+15550009999"})
-        self.assertIn("not authorised", resp.text)
+    def test_the_outbound_list_is_applied_to_the_person_called(self):
+        """Outbound is gated by its own list, naming the person, not our number."""
+        _, resp = self._answer_with("outbound", destinations={"919448678165"})
+        self.assertEqual(resp.status, 200)
+        _, refused = self._answer_with("outbound", destinations={"14155559999"})
+        self.assertIn("not authorised to be called", refused.text)
+
+    def test_the_inbound_list_does_not_grant_outbound(self):
+        """The two lists never consult each other, in either direction."""
+        _, resp = self._answer_with(
+            "outbound", allowed={"919448678165"}, destinations=set(),
+        )
+        self.assertIn("not authorised to be called", resp.text)
+
+    def test_the_outbound_list_does_not_grant_inbound(self):
+        _, resp = self._answer_with(
+            "inbound", allowed={"919448678165"}, destinations={"14155550100"},
+        )
+        self.assertIn("not authorised to reach", resp.text)
 
     def test_an_allowed_destination_is_answered(self):
         _a, resp = self._answer_with("outbound", allowed={self.THEM})

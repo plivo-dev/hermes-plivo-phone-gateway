@@ -180,6 +180,47 @@ def answer_for_outbound() -> Optional[Tuple[str, str]]:
     return answer_url, ANSWER_METHOD
 
 
+class DestinationRefused(Exception):
+    """A destination this gateway would refuse once the call connected.
+
+    Carries ``plivo_block_call`` for the same reason
+    :class:`GatewayUnreachable` does, so the tools package can tell a refusal
+    it must honour from an optional hint it may ignore.
+    """
+
+    plivo_block_call = True
+
+
+def check_destination(number: str) -> None:
+    """Raise when this gateway would refuse to hold a call to *number*.
+
+    The answer webhook refuses a destination the outbound allowlist does not
+    name, but only once Plivo has already connected the leg, so the person is
+    rung and the account is billed for a call that is then hung up. Asking here
+    turns that into a refusal before Plivo is contacted at all.
+
+    Only meaningful when this gateway is the one answering. A caller that has
+    its own answer URL is not governed by this allowlist and does not consult
+    it.
+    """
+    from .adapter import allowed_destinations_setting
+
+    allowed = {n.strip() for n in allowed_destinations_setting().split(",") if n.strip()}
+    if not allowed:
+        raise DestinationRefused(
+            f"{setup.ALLOWED_DESTINATIONS_ENV} is unset, so this gateway refuses every "
+            "outbound call. Set it to a comma-separated list of numbers, digits only. "
+            f"{setup.ALLOWED_USERS_ENV} governs who may call in and does not grant "
+            "outbound."
+        )
+    if number in allowed or number.lstrip("+") in {n.lstrip("+") for n in allowed}:
+        return
+    raise DestinationRefused(
+        f"{setup.ALLOWED_DESTINATIONS_ENV} does not list that number, so this gateway "
+        "would hang up on the call once it connected. Add it to place the call."
+    )
+
+
 def record_call_purpose(request_uuid: str, purpose: str) -> None:
     """Record what the agent should say once *request_uuid* is answered.
 

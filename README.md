@@ -124,7 +124,8 @@ Read from `~/.hermes/.env`. Speech providers are configured in `~/.hermes/config
 |---|---|---|
 | `PLIVO_VOICE_PUBLIC_URL` | unset | Public HTTPS base Plivo reaches the plugin on, and it must forward WebSocket upgrades as well as HTTP. Required for deployment. A temporary tunnel is opened when unset |
 | `PLIVO_VOICE_STREAMING_TTS` | `false` | `true` speaks the reply as it is generated. Reduces time to first audio from 27 seconds to about 3, and removes the `ffmpeg` requirement. Needs a streaming-capable provider |
-| `PLIVO_VOICE_ALLOWED_USERS` | empty | Comma-separated caller numbers, digits only. Empty admits every caller |
+| `PLIVO_VOICE_ALLOWED_USERS` | empty | Comma-separated numbers allowed to call the agent, digits only. Empty admits every caller. Inbound only, and it does not grant outbound |
+| `PLIVO_VOICE_ALLOWED_DESTINATIONS` | empty | Comma-separated numbers the agent is allowed to call, digits only. Empty refuses every outbound call. Independent of the inbound list |
 | `PLIVO_VOICE_IDLE_TIMEOUT` | `60` | Seconds of caller silence before hangup. `0` disables |
 | `PLIVO_VOICE_MAX_CALL_SECONDS` | `600` | Maximum call length. `0` disables |
 | `PLIVO_VOICE_MAX_CONCURRENT_CALLS` | `20` | Simultaneous calls. `0` disables. Callers beyond the limit hear a short message |
@@ -137,13 +138,43 @@ Read from `~/.hermes/.env`. Speech providers are configured in `~/.hermes/config
 
 Audio rates, speech-detection thresholds and interruption sensitivity are not configurable.
 
+## Tool scope
+
+`platform_toolsets` in `~/.hermes/config.yaml` limits the toolsets a caller can reach. The
+key is `plivo_voice`, the plugin name without the `-platform` suffix.
+
+```yaml
+platform_toolsets:
+  plivo_voice:
+    - plivo_send_sms
+    - plivo_make_call
+    - plivo_lookup_number
+    - web
+    - memory
+```
+
+Without an entry a caller reaches every toolset except the ones Hermes ships switched off
+and anything under `agent.disabled_toolsets`. A plugin's toolsets are enabled by default, so
+the Plivo tools are reachable either way. Saving a toolset list for a platform through
+`hermes tools` reverses that for plugin toolsets, because from then on one absent from the
+saved list counts as switched off. The startup log names the toolsets a caller can reach.
+
+Exclude any tool the agent can call but cannot complete. It calls the tool regardless, and the
+failure and retry are dead air on the line.
+
 ## Security
 
 - Answer callbacks are signature-verified against every signature header Plivo sends
 - Each call mints a short-lived token carried in the audio WebSocket URL
 - Plivo applications and numbers the plugin did not create are never modified
-- `PLIVO_VOICE_ALLOWED_USERS` filters callers. Caller ID is spoofable, making it a filter
-  rather than authentication
+- `PLIVO_VOICE_ALLOWED_USERS` filters who may call the agent, and
+  `PLIVO_VOICE_ALLOWED_DESTINATIONS` filters who the agent may call. The two lists are
+  independent, so a number in one is not permitted by the other
+- An empty inbound list admits every caller, while an empty outbound list refuses every
+  call. Outbound spends money and rings a stranger, where an unexpected inbound call
+  only spends tokens
+- The caller's number is not verified, so anyone who knows an allowed number can dial in
+  as that number
 - `PLIVO_VOICE_INSECURE_NO_SIGNATURE` and `PLIVO_VOICE_RAW_DUMP` both weaken the above
 
 ## Troubleshooting
@@ -155,7 +186,7 @@ Run `python -m hermes_plivo_voice.doctor` first.
 | `Plugin 'plivo_voice' is not installed or bundled` | The enable name needs the `-platform` suffix |
 | No Plivo settings in `hermes config` | Expected for a pip-installed plugin. Edit `~/.hermes/.env` |
 | `READY` never appears | DNS propagation on a fresh tunnel, up to 3 minutes. A warning instead means the hostname does not resolve locally, which does not affect Plivo |
-| Call connects, agent never replies | A caller number in `PLIVO_VOICE_ALLOWED_USERS` written with a leading `+` |
+| Agent will not call a number | The number is absent from `PLIVO_VOICE_ALLOWED_DESTINATIONS`, which is empty by default and is not granted by the inbound list |
 | Agent has no `make_call` | The tools plugin is not enabled as `plivo-tools` |
 | Outbound call refused before Plivo is contacted | The plugin's answer URL is not responding, or Plivo rejected the credentials |
 | Long spoken replies | Reply length is requested in the prompt, not enforced. Interrupt by speaking |

@@ -150,8 +150,18 @@ AT_CAPACITY_MESSAGE = (
 
 
 def allowed_callers_setting() -> str:
-    """The configured caller allowlist, read under the name Hermes declares."""
+    """The configured inbound allowlist, read under the name Hermes declares."""
     return utils.env(setup.ALLOWED_USERS_ENV)
+
+
+def allowed_destinations_setting() -> str:
+    """The configured outbound allowlist, which the inbound one does not imply."""
+    return utils.env(setup.ALLOWED_DESTINATIONS_ENV)
+
+
+def _parse_numbers(raw: str) -> set:
+    """Split a comma-separated allowlist, discarding blanks."""
+    return {n.strip() for n in raw.split(",") if n.strip()}
 
 
 def _pcm16_to_wav_bytes(pcm: bytes, sample_rate: int) -> bytes:
@@ -187,6 +197,7 @@ class SessionSettings:
     barge_frames_needed: int = 4  # consecutive hot frames before interrupting
     min_speech_ratio: float = 0.2  # skip an utterance that was mostly not speech
     stt_norm_peak: int = 9830  # level the transcriber and the barge-in check share
+    speech_probability: float = 0.5  # Silero probability above which a frame is speech
     raw_dump_path: str = ""  # if set, append raw 8k L16 for offline analysis
     idle_timeout: float = 60.0  # end the call after this much silence; 0 disables
     max_call_seconds: float = 600.0  # hard cap on call length; 0 disables
@@ -479,6 +490,10 @@ async def run_media_ws(
     beat_at = time.monotonic()
     beat_frames = 0
     beat_rms_sum = 0
+    beat_rms_max = 0
+    beat_prob_max = 0.0
+    beat_hot = 0
+    beat_barge_max = 0
     try:
         async for msg in ws:
             if msg.type != web.WSMsgType.TEXT:
@@ -543,20 +558,34 @@ async def run_media_ws(
                 rms_max = max(rms_max, rms)
                 beat_frames += 1
                 beat_rms_sum += rms
+                beat_rms_max = max(beat_rms_max, rms)
+                _prob = float(getattr(call.endpointer, "last_prob", -1.0) or 0.0)
+                beat_prob_max = max(beat_prob_max, _prob)
+                if _prob >= settings.speech_probability:
+                    beat_hot += 1
+                beat_barge_max = max(beat_barge_max, call.barge_frames)
                 now = time.monotonic()
                 if now - beat_at >= MEDIA_HEARTBEAT_SECONDS:
                     # One line per window, so a call that goes quiet leaves
                     # evidence of why rather than an absence of log lines. A
                     # caller who was audible for one turn and inaudible for the
                     # next produced no diagnostic at all before this.
+                    # Peaks and counts, not the last frame. The final frame of a
+                    # ten-second window is almost always silence, so reporting its
+                    # probability said nothing about whether the caller was heard.
+                    # barge_run is the longest consecutive speech streak reached,
+                    # which is what the interrupt threshold actually tests.
                     logger.info(
-                        "[plivo_voice] listening on %s: %d frames, mean rms %d, last speech "
-                        "probability %.2f, in_speech=%s, reply_in_flight=%s",
+                        "[plivo_voice] listening on %s: %d frames, rms mean %d max %d, speech "
+                        "probability max %.2f, %d frames over %.2f, barge_run %d/%d, "
+                        "in_speech=%s, reply_in_flight=%s",
                         call.chat_id, beat_frames, beat_rms_sum // max(beat_frames, 1),
-                        getattr(call.endpointer, "last_prob", -1.0),
+                        beat_rms_max, beat_prob_max, beat_hot, settings.speech_probability,
+                        beat_barge_max, settings.barge_frames_needed,
                         call.endpointer.in_speech, call.speaking or call.streaming,
                     )
                     beat_at, beat_frames, beat_rms_sum = now, 0, 0
+                    beat_rms_max = beat_prob_max = beat_hot = beat_barge_max = 0
                 # Audio has to be *playing* before the caller counts as talking
                 # over it. A reply in flight with nothing played yet used to
                 # divert the caller's speech to barge-in detection and then drop
@@ -673,6 +702,7 @@ class PlivoVoiceAdapter(BasePlatformAdapter):
             stt_rate=self._stt_rate,
             barge_frames_needed=BARGE_FRAMES,
             stt_norm_peak=self._stt_norm_peak,
+            speech_probability=self._vad_prob,
             raw_dump_path=utils.env("PLIVO_VOICE_RAW_DUMP"),
             min_speech_ratio=MIN_SPEECH_RATIO,
             idle_timeout=float(utils.env("PLIVO_VOICE_IDLE_TIMEOUT", "60")),
@@ -687,9 +717,11 @@ class PlivoVoiceAdapter(BasePlatformAdapter):
         )
         # Convenience filter only; caller ID is spoofable and the signature check
         # is the real gate.
-        self._allowed_callers = {n.strip() for n in allowed_callers_setting().split(",") if n.strip()}
-        # An empty allowlist already means every caller is allowed, so a second
-        # switch for the same thing would only be a way to contradict it.
+        self._allowed_callers = _parse_numbers(allowed_callers_setting())
+        # Independent of the inbound list, and deliberately asymmetric on empty.
+        # Empty inbound admits every caller, which is what makes a fresh install
+        # answer the phone at all. Empty outbound refuses every call.
+        self._allowed_destinations = _parse_numbers(allowed_destinations_setting())
         # token -> (monotonic expiry, whether a stream has claimed it)
         self._stream_tokens: Dict[str, tuple] = {}
         # call uuid -> (caller number, monotonic time it was recorded)
@@ -768,25 +800,7 @@ class PlivoVoiceAdapter(BasePlatformAdapter):
                 "agent on a call. Unset it outside local development.",
                 self._public_base or f"port {self._port}",
             )
-        if not self._allowed_callers:
-            logger.info(
-                "[plivo_voice] %s is unset, so any caller who dials the number reaches the "
-                "agent and spends model tokens. Set it to a comma-separated list of numbers "
-                "for anything beyond a demo.", setup.ALLOWED_USERS_ENV,
-            )
-        elif prefixed := sorted(n for n in self._allowed_callers if n.startswith("+")):
-            # This plugin compares with the plus stripped, so the call is
-            # answered, but Hermes authorizes the session against the principal
-            # Plivo reports, which carries no plus, and compares it literally.
-            # The caller then hears an answered call that never replies.
-            logger.warning(
-                "[plivo_voice] %s contains %d entry(s) written with a leading plus (%s). "
-                "Hermes matches the caller literally and Plivo reports the number without "
-                "one, so those callers reach the agent and are then refused. Write them as "
-                "digits only.",
-                setup.ALLOWED_USERS_ENV, len(prefixed),
-                ", ".join(utils.loggable_number(n) for n in prefixed),
-            )
+        self._report_allowlists()
         self._running = True
         logger.info(
             "[plivo_voice] listening on %s:%d. Resolving the public URL and configuring the "
@@ -1364,12 +1378,104 @@ class PlivoVoiceAdapter(BasePlatformAdapter):
             answer_url = f"{answer_url}?{request.query_string}"
         return utils.verify_request(request, params, auth_token, answer_url)
 
-    def _caller_allowed(self, caller: str) -> bool:
-        if not self._allowed_callers:
-            return True  # no allowlist configured means every caller is accepted
-        return caller in self._allowed_callers or caller.lstrip("+") in {
-            n.lstrip("+") for n in self._allowed_callers
-        }
+    def _report_allowlists(self) -> None:
+        """State what each direction permits, once, at startup.
+
+        Both lists are reported even when unset, because the two defaults differ
+        and an operator who knows one does not therefore know the other.
+        """
+        if self._allowed_callers:
+            logger.info(
+                "[plivo_voice] %s permits %d number(s) to call the agent.",
+                setup.ALLOWED_USERS_ENV, len(self._allowed_callers),
+            )
+        else:
+            logger.info(
+                "[plivo_voice] %s is unset, so any caller who dials the number reaches the "
+                "agent and spends model tokens. Set it to a comma-separated list of numbers "
+                "for anything beyond a demo.", setup.ALLOWED_USERS_ENV,
+            )
+        if self._allowed_destinations:
+            logger.info(
+                "[plivo_voice] %s permits the agent to call %d number(s).",
+                setup.ALLOWED_DESTINATIONS_ENV, len(self._allowed_destinations),
+            )
+        else:
+            logger.info(
+                "[plivo_voice] %s is unset, so the agent cannot place a call. Set it to a "
+                "comma-separated list of numbers to allow outbound. The inbound list does "
+                "not grant outbound.", setup.ALLOWED_DESTINATIONS_ENV,
+            )
+        for env_name, numbers in (
+            (setup.ALLOWED_USERS_ENV, self._allowed_callers),
+            (setup.ALLOWED_DESTINATIONS_ENV, self._allowed_destinations),
+        ):
+            # A plus is now cosmetic. This plugin compares with it stripped, and
+            # since it owns the access decision the gateway no longer runs a
+            # literal comparison of its own, which is what used to answer the
+            # call and then refuse the session.
+            if prefixed := sorted(n for n in numbers if n.startswith("+")):
+                logger.info(
+                    "[plivo_voice] %s has %d entry(s) written with a leading plus (%s). They "
+                    "match either way, and digits only is the documented form.",
+                    env_name, len(prefixed),
+                    ", ".join(utils.loggable_number(n) for n in prefixed),
+                )
+            # No wildcard exists, so a star is a literal that matches no number.
+            # On the outbound list that reads as "allow everything" and does the
+            # exact opposite, which is worth naming rather than leaving silent.
+            if "*" in numbers:
+                logger.warning(
+                    "[plivo_voice] %s contains a bare * , which is matched literally and "
+                    "therefore matches nothing. List the numbers instead.", env_name,
+                )
+
+    @property
+    def enforces_own_access_policy(self) -> bool:
+        """Whether this plugin decides access rather than the gateway.
+
+        Direction is only visible here. The gateway is handed one env var name
+        and compares the principal against it, so it cannot tell a caller
+        dialling in from a number the agent dialled, and one list had to serve
+        both. Owning the decision is what makes the two lists independent.
+
+        False while both lists are empty, which leaves an unconfigured install
+        behaving exactly as it did before this existed.
+        """
+        return bool(self._allowed_callers or self._allowed_destinations)
+
+    @property
+    def dm_policy(self) -> str:
+        """The gateway trusts an own-policy adapter only under "allowlist".
+
+        Reporting "open" would fall through to the gateway's default deny, so
+        the honest value while a list exists is "allowlist". Note that
+        ``_is_dm_allowed`` is deliberately not defined. The gateway would call
+        it with the number alone, and a direction-blind second opinion would
+        refuse a caller this plugin had already admitted, leaving an answered
+        call that never replies.
+        """
+        return "allowlist" if self.enforces_own_access_policy else "open"
+
+    def _caller_allowed(self, caller: str, *, outbound: bool = False) -> bool:
+        """Whether this number is permitted in this direction.
+
+        The two lists never consult each other. A number in both is allowed
+        both ways, and a number in neither is refused both ways.
+        """
+        if outbound:
+            # Empty refuses. An outbound call costs money and rings a stranger,
+            # and anything that can reach the model could ask for one.
+            allowed = self._allowed_destinations
+            if not allowed:
+                return False
+        else:
+            allowed = self._allowed_callers
+            if not allowed:
+                return True
+        # Plivo reports digits with no plus. Comparing with it stripped on both
+        # sides accepts an entry written either way.
+        return caller in allowed or caller.lstrip("+") in {n.lstrip("+") for n in allowed}
 
     def _at_capacity(self) -> bool:
         """Whether another call would exceed the concurrent-call limit.
@@ -1477,10 +1583,26 @@ class PlivoVoiceAdapter(BasePlatformAdapter):
                 "[plivo_voice] answering an outbound call to %s",
                 utils.loggable_number(caller),
             )
-        if not self._caller_allowed(caller):
-            logger.warning("[plivo_voice] rejecting call from a caller that is not allowed")
+        if not self._caller_allowed(caller, outbound=outbound):
+            # Naming the direction and the variable, because the two lists are
+            # separate and a rejection is otherwise indistinguishable between
+            # them. Plivo omitting Direction reads as inbound, so an outbound
+            # leg would be checked against From, which is our own number and in
+            # neither list, and the raw value is logged to make that visible.
+            which = setup.ALLOWED_DESTINATIONS_ENV if outbound else setup.ALLOWED_USERS_ENV
+            logger.warning(
+                "[plivo_voice] refusing %s call for %s, which %s does not list "
+                "(Plivo reported Direction=%r)",
+                "outbound" if outbound else "inbound",
+                utils.loggable_number(caller), which, params.get("Direction", ""),
+            )
+            message = (
+                "This number is not authorised to be called by this agent."
+                if outbound
+                else "This number is not authorised to reach this agent."
+            )
             return web.Response(
-                text=audio_streaming.hangup_xml("This number is not authorised to reach this agent."),
+                text=audio_streaming.hangup_xml(message),
                 content_type="application/xml",
             )
         if self._at_capacity():

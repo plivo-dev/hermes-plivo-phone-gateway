@@ -1,7 +1,7 @@
 name: plivo_voice-platform
 label: Plivo Voice
 kind: platform
-version: 0.1.3
+version: 0.2.0
 description: >
   Plivo voice gateway adapter for Hermes Agent. Connects to Plivo Audio
   Streaming over a bidirectional WebSocket (L16 PCM at 8 kHz) and relays a live
@@ -45,8 +45,12 @@ optional_env:
     prompt: "Media server port (default 8791)"
     password: false
   - name: PLIVO_VOICE_ALLOWED_USERS
-    description: "Comma-separated caller numbers allowed to reach the agent. Empty allows all. Caller ID is spoofable, so treat this as a filter rather than authentication."
+    description: "Comma-separated numbers allowed to call the agent, digits only. Empty allows all. Governs inbound only and does not grant outbound. The caller's number is not verified, so anyone who knows an allowed number can dial in as that number."
     prompt: "Allowed caller numbers (or empty for all)"
+    password: false
+  - name: PLIVO_VOICE_ALLOWED_DESTINATIONS
+    description: "Comma-separated numbers the agent is allowed to call, digits only. Empty refuses every outbound call. Independent of the inbound list."
+    prompt: "Numbers the agent may call (empty to refuse outbound)"
     password: false
   - name: PLIVO_VOICE_INSECURE_NO_SIGNATURE
     description: "Set to true to accept answer callbacks without verifying the Plivo signature. Development only."

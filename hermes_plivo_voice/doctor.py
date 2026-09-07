@@ -91,20 +91,39 @@ def _speech() -> List[Result]:
 def _allowlist() -> Result:
     from .adapter import allowed_callers_setting
 
-    raw = allowed_callers_setting()
-    entries = [n.strip() for n in raw.split(",") if n.strip()]
+    entries = [n.strip() for n in allowed_callers_setting().split(",") if n.strip()]
     if not entries:
-        return WARN, "allowlist", (
+        return WARN, "inbound allowlist", (
             f"{setup.ALLOWED_USERS_ENV} is unset, so any caller reaches the agent"
         )
-    prefixed = [n for n in entries if n.startswith("+")]
-    if prefixed:
-        return FAIL, "allowlist", (
-            f"{len(prefixed)} entry(s) written with a leading plus. Hermes matches the "
-            "caller literally and Plivo reports no plus, so those callers are refused "
-            "after the call connects. Write them as digits only"
+    if "*" in entries:
+        return FAIL, "inbound allowlist", (
+            f"{setup.ALLOWED_USERS_ENV} contains a bare *, which is matched literally and "
+            "matches no number. List the numbers instead"
         )
-    return OK, "allowlist", f"{len(entries)} caller(s) permitted"
+    return OK, "inbound allowlist", f"{len(entries)} caller(s) permitted"
+
+
+def _destinations() -> Result:
+    """Outbound is reported separately because its empty default is the opposite.
+
+    An unset inbound list admits everyone, while an unset outbound list refuses
+    everyone, so collapsing the two into one row would have to describe both.
+    """
+    from .adapter import allowed_destinations_setting
+
+    entries = [n.strip() for n in allowed_destinations_setting().split(",") if n.strip()]
+    if not entries:
+        return WARN, "outbound allowlist", (
+            f"{setup.ALLOWED_DESTINATIONS_ENV} is unset, so the agent cannot place a call. "
+            f"{setup.ALLOWED_USERS_ENV} does not grant outbound"
+        )
+    if "*" in entries:
+        return FAIL, "outbound allowlist", (
+            f"{setup.ALLOWED_DESTINATIONS_ENV} contains a bare *, which is matched literally "
+            "and matches no number. List the numbers instead"
+        )
+    return OK, "outbound allowlist", f"the agent may call {len(entries)} number(s)"
 
 
 async def _collect() -> List[Result]:
@@ -122,6 +141,7 @@ async def _collect() -> List[Result]:
     results.append(await _answer_url_serves(answer_url))
     results.extend(_speech())
     results.append(_allowlist())
+    results.append(_destinations())
     return results
 
 

@@ -461,21 +461,39 @@ class ListeningHeartbeatTests(unittest.TestCase):
         loud = (b"\x40\x10" * 160)  # a steady non-zero level, 20 ms at 8 kHz
         lines = self._run(frames=[loud] * 20, heartbeat=0.0)
         self.assertTrue(lines, "no heartbeat was logged at all")
-        self.assertIn("mean rms", lines[0])
-        self.assertNotIn("mean rms 0,", lines[-1],
+        self.assertIn("rms mean", lines[0])
+        self.assertIn("rms mean 4160", lines[0])
+        self.assertNotIn("rms mean 0 ", lines[-1],
                          "reported silence while non-zero audio was arriving")
 
     def test_silence_is_reported_as_silence(self):
         lines = self._run(frames=[b"\x00\x00" * 160] * 20, heartbeat=0.0)
         self.assertTrue(lines)
-        self.assertIn("mean rms 0,", lines[-1],
+        self.assertIn("rms mean 0 max 0", lines[-1],
                       "a silent inbound track has to be visible as silence")
 
     def test_it_names_the_speech_probability_and_the_reply_state(self):
         lines = self._run(frames=[b"\x00\x10" * 160] * 20, heartbeat=0.0)
-        self.assertIn("last speech probability", lines[0])
+        self.assertIn("speech probability max", lines[0])
         self.assertIn("in_speech=", lines[0])
         self.assertIn("reply_in_flight=", lines[0])
+
+    def test_it_reports_peaks_and_the_barge_streak_rather_than_the_last_frame(self):
+        """The last frame of a ten-second window is almost always silence.
+
+        Reporting its probability made the heartbeat useless for the question it
+        exists to answer, which is whether the caller was heard at all while the
+        agent was speaking. A caller reporting that interruption does not work
+        needs the peak probability, how many frames cleared the threshold, and
+        how close the consecutive-frame counter came to firing.
+        """
+        lines = self._run(frames=[b"\x00\x10" * 160] * 20, heartbeat=0.0)
+        self.assertIn("rms mean", lines[0])
+        self.assertIn("max", lines[0])
+        self.assertIn("frames over", lines[0])
+        self.assertIn("barge_run", lines[0])
+        self.assertNotIn("last speech probability", lines[0],
+                         "the last frame's probability is what made this unreadable")
 
     def test_it_stays_quiet_when_the_window_has_not_elapsed(self):
         loud = (b"\x40\x10" * 160)

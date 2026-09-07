@@ -50,7 +50,15 @@ API_BASE = "https://api.plivo.com/v1/Account"
 ANSWER_PATH = "/plivo/voice/answer"
 # Every bundled platform names its allowlist <PLATFORM>_ALLOWED_USERS, and
 # Hermes reads the declared name itself, so this one follows the convention.
+# It governs inbound only. A caller reaching the agent and the agent reaching
+# someone are different permissions, and one list for both meant restricting
+# who may call in also restricted who could be called.
 ALLOWED_USERS_ENV = "PLIVO_VOICE_ALLOWED_USERS"
+# Outbound destinations, independent of the inbound list. Empty refuses every
+# outbound call rather than allowing every one, because an outbound call spends
+# money and rings a stranger, where an unexpected inbound call only spends
+# tokens.
+ALLOWED_DESTINATIONS_ENV = "PLIVO_VOICE_ALLOWED_DESTINATIONS"
 WS_PATH = "/plivo/voice/ws"
 # Unauthenticated by design and reachable through the public URL, so it returns
 # a fixed string and nothing about the account, the number, or live calls.
