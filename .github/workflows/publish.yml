@@ -29,4 +29,29 @@ jobs:
           pkg=$(ls dist/*.tar.gz | sed -E 's/.*-([0-9][^-]*)\.tar\.gz/\1/')
           test "$tag" = "$pkg" || {
             echo "tag $tag does not match package version $pkg"; exit 1; }
+      - name: Fail if the cross-package seam needs the gateway to import
+        # 0.2.0 shipped a destination check that reached its allowlist through
+        # the adapter, which imports the gateway. Outside a Hermes install that
+        # raised ModuleNotFoundError, and the tools package treats anything
+        # without plivo_block_call as an optional hint, so the check skipped
+        # silently and placed the call. Local tests passed because the gateway
+        # is always importable there. This installs the built artifact where it
+        # is not.
+        run: |
+          python -m venv /tmp/bare
+          /tmp/bare/bin/pip install --upgrade pip
+          /tmp/bare/bin/pip install dist/*.whl
+          /tmp/bare/bin/python - <<'CHECK'
+          import sys
+          # Nothing reachable from the tools package may need the gateway.
+          from hermes_plivo_voice import utils, setup, package_utils
+          assert "gateway" not in sys.modules, "importing the seam pulled the gateway in"
+          try:
+              package_utils.check_destination("14155550100")
+          except package_utils.DestinationRefused:
+              pass  # the documented refusal for an unset list
+          except ModuleNotFoundError as exc:
+              raise SystemExit(f"the seam needs the gateway to work: {exc}") from exc
+          print("seam imports and answers without the gateway")
+          CHECK
       - uses: pypa/gh-action-pypi-publish@release/v1

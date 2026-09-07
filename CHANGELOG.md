@@ -65,7 +65,41 @@ All notable changes to this project are documented here. The format follows
   toolsets are enabled by default, so the Plivo tools are reachable with or
   without an entry
 
+## [0.1.3]
+
+### Fixed
+
+- The marker that ends a call is no longer spoken to the caller. It moved to a
+  form the speech cleaner already strips on every synthesis path, rather than
+  one only the whole-file path removed
+
+### Changed
+
+- The barge-in check reads the same normalised audio level the transcriber
+  reads, so a caller speaking over the agent is detected at the level the rest
+  of the pipeline already agreed on
+- The prompt gives the model somewhere to go when an answer will not fit in a
+  short reply, instead of only asking for brevity
+
+## [0.1.2]
+
+### Changed
+
+- The distribution is `hermes-plivo-phone-gateway`. The import module stays
+  `hermes_plivo_voice`, and `APP_NAME_PREFIX` keeps `hermes-plivo-voice`
+  because it names Plivo applications in the customer's account
+- The speech-detection dependencies are declared rather than optional, and the
+  Python floor rose to 3.11
+
+## [0.1.1]
+
+### Changed
+
+- Depends on `hermes-plivo-tools` instead of asking for a second install, and
+  the outbound tool became one seam into that plugin rather than a copy of it
+
 ## [0.1.0]
+
 
 First release. A caller dials a Plivo number and holds a live two-way
 conversation with a Hermes agent.
