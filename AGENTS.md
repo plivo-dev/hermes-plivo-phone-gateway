@@ -43,14 +43,27 @@ duplicates on the next start. Do not "fix" it.
 
 Two independent allowlists, no fallback between them.
 
-- `PLIVO_VOICE_ALLOWED_USERS` — who may call the agent. Empty admits everyone.
+- `PLIVO_VOICE_ALLOWED_USERS` — who may call the agent. Empty falls back to
+  `GATEWAY_ALLOWED_USERS` and `GATEWAY_ALLOW_ALL_USERS`, then refuses. Hermes'
+  SECURITY.md 2.6 treats an adapter that fails open without a list as a bug.
 - `PLIVO_VOICE_ALLOWED_DESTINATIONS` — who the agent may call. Empty refuses
   every outbound call.
 
 The gateway takes a single `allowed_users_env` and compares the principal
 against it, so it cannot tell direction. `PlivoVoiceAdapter` therefore declares
 `enforces_own_access_policy` (dynamic, false while both lists are empty) and
-`dm_policy = "allowlist"`, which is the only value the gateway trusts.
+`_dm_policy = "allowlist"`, which is the only value the gateway trusts. The
+gateway reads the underscored name; `dm_policy` alone is never looked at.
+
+That declaration only counts while no env allowlist is set. With one set, the
+gateway compares the caller against it literally, so
+`resolved_allowlist_user_ids` supplies both lists with the plus stripped. Do not
+drop `allowed_users_env` instead: a `GATEWAY_ALLOWED_USERS` holding another
+channel's ids would then refuse every phone caller.
+
+The answer webhook and the gateway must agree. When only the gateway refuses,
+the call connects to silence. `tests/test_gateway_authorization.py` runs the
+gateway's real check, so extend it with any change here.
 
 **Never define `_is_dm_allowed`.** The gateway would call it with the number
 alone, and a direction-blind second opinion refuses a caller this plugin just

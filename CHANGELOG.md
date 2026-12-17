@@ -6,6 +6,25 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **An empty `PLIVO_VOICE_ALLOWED_USERS` refuses inbound callers, out loud.** It
+  was documented as admitting everyone, but the gateway refused each turn after
+  the call connected, so the caller heard silence. The caller now hears a short
+  message, and the doctor fails when neither list is set. `GATEWAY_ALLOWED_USERS`
+  and `GATEWAY_ALLOW_ALL_USERS` still admit callers when the list is empty
+- The doctor speaks one test word through the configured text-to-speech provider
+
+### Fixed
+
+- A `PLIVO_VOICE_ALLOWED_USERS` entry with a leading `+` now matches. The gateway
+  compared it literally with the digits Plivo sends, so the call connected and
+  the agent never replied
+- Outbound calls to a number that is not also in the inbound list are served. The
+  gateway held them to the inbound list, or refused them when it was empty
+- The doctor reported text-to-speech as ok when no provider worked, and the
+  startup warm-up reported success with no audio. Both now report the failure
+
 ## [0.2.1]
 
 ### Fixed

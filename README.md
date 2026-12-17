@@ -55,9 +55,11 @@ In `~/.hermes/.env`:
 PLIVO_AUTH_ID=MAxxxxxxxxxxxxxxxxxx
 PLIVO_AUTH_TOKEN=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
 PLIVO_PHONE_NUMBER=+14155550100
+PLIVO_VOICE_ALLOWED_USERS=14155550123
 ```
 
-`hermes gateway setup` lists these three. Additional optional settings live in the same file
+`PLIVO_VOICE_ALLOWED_USERS` is the number you will call from. Without it the agent turns every
+caller away. `hermes gateway setup` lists the other three. Additional optional settings live in the same file
 and are listed under [Configuration](#configuration). A pip-installed plugin does not appear in
 the `hermes config` screens.
 
@@ -83,7 +85,8 @@ delay. Numbers are masked in Hermes logs.
 python -m hermes_plivo_voice.doctor
 ```
 
-Checks credentials, the Plivo API, the registered answer URL, text-to-speech, speech detection
+Checks credentials, the Plivo API, the registered answer URL, text-to-speech (by speaking one
+test word through your provider), speech detection
 and the caller allowlist, and reports which of them would stop a call working.
 
 ## Outbound calls
@@ -124,7 +127,7 @@ Read from `~/.hermes/.env`. Speech providers are configured in `~/.hermes/config
 |---|---|---|
 | `PLIVO_VOICE_PUBLIC_URL` | unset | Public HTTPS base Plivo reaches the plugin on, and it must forward WebSocket upgrades as well as HTTP. Required for deployment. A temporary tunnel is opened when unset |
 | `PLIVO_VOICE_STREAMING_TTS` | `false` | `true` speaks the reply as it is generated. Reduces time to first audio from 27 seconds to about 3, and removes the `ffmpeg` requirement. Needs a streaming-capable provider |
-| `PLIVO_VOICE_ALLOWED_USERS` | empty | Comma-separated numbers allowed to call the agent, digits only. Empty admits every caller. Inbound only, and it does not grant outbound |
+| `PLIVO_VOICE_ALLOWED_USERS` | empty | Comma-separated numbers allowed to call the agent, digits only. Empty turns every caller away with a short message, unless Hermes' own `GATEWAY_ALLOWED_USERS` or `GATEWAY_ALLOW_ALL_USERS` admits them. Inbound only, and it does not grant outbound |
 | `PLIVO_VOICE_ALLOWED_DESTINATIONS` | empty | Comma-separated numbers the agent is allowed to call, digits only. Empty refuses every outbound call. Independent of the inbound list |
 | `PLIVO_VOICE_IDLE_TIMEOUT` | `60` | Seconds of caller silence before hangup. `0` disables |
 | `PLIVO_VOICE_MAX_CALL_SECONDS` | `600` | Maximum call length. `0` disables |
@@ -170,9 +173,9 @@ failure and retry are dead air on the line.
 - `PLIVO_VOICE_ALLOWED_USERS` filters who may call the agent, and
   `PLIVO_VOICE_ALLOWED_DESTINATIONS` filters who the agent may call. The two lists are
   independent, so a number in one is not permitted by the other
-- An empty inbound list admits every caller, while an empty outbound list refuses every
-  call. Outbound spends money and rings a stranger, where an unexpected inbound call
-  only spends tokens
+- Either list refuses everyone while it is empty. Hermes requires an allowlist before an
+  agent can be reached from outside, so an inbound caller is admitted without one only when
+  `GATEWAY_ALLOWED_USERS` or `GATEWAY_ALLOW_ALL_USERS` says so
 - The caller's number is not verified, so anyone who knows an allowed number can dial in
   as that number
 - `PLIVO_VOICE_INSECURE_NO_SIGNATURE` and `PLIVO_VOICE_RAW_DUMP` both weaken the above
@@ -186,6 +189,8 @@ Run `python -m hermes_plivo_voice.doctor` first.
 | `Plugin 'plivo_voice' is not installed or bundled` | The enable name needs the `-platform` suffix |
 | No Plivo settings in `hermes config` | Expected for a pip-installed plugin. Edit `~/.hermes/.env` |
 | `READY` never appears | DNS propagation on a fresh tunnel, up to 3 minutes. A warning instead means the hostname does not resolve locally, which does not affect Plivo |
+| Caller hears "This number is not authorised to reach this agent" | The caller's number is absent from `PLIVO_VOICE_ALLOWED_USERS` |
+| Call connects and the agent never speaks | Text-to-speech is not working. The doctor speaks a test word and reports the provider's error |
 | Agent will not call a number | The number is absent from `PLIVO_VOICE_ALLOWED_DESTINATIONS`, which is empty by default and is not granted by the inbound list |
 | Agent has no `make_call` | The tools plugin is not enabled as `plivo-tools` |
 | Outbound call refused before Plivo is contacted | The plugin's answer URL is not responding, or Plivo rejected the credentials |

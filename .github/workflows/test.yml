@@ -11,9 +11,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # 3.10 is absent because Hermes requires >=3.11, so the job could
-        # only ever fail at the Hermes install step.
-        python-version: ["3.11", "3.12", "3.13"]
+        # Hermes main declares its dependencies only for Python 3.14 and later.
+        # On older versions it installs without them and fails at import.
+        python-version: ["3.14"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -28,11 +28,16 @@ jobs:
       # The [voice] extra is not optional here. It carries faster-whisper, whose
       # bundled asset is where the Silero VAD model comes from on a normal
       # install, and the endpointer has no fallback when the model is absent.
+      #
+      # Hermes pins pillow 13 while its browser-harness dependency pins 12.3.0.
+      # Only uv can override that, and Hermes' own override does not reach an
+      # install from outside its project, so it is repeated here.
       - name: Install Hermes
         run: |
-          python -m pip install --upgrade pip
+          python -m pip install --upgrade pip uv
           git clone --depth 1 https://github.com/NousResearch/hermes-agent.git "$RUNNER_TEMP/hermes"
-          python -m pip install -e "$RUNNER_TEMP/hermes[voice]"
+          echo "pillow==13.0.0" > "$RUNNER_TEMP/overrides.txt"
+          uv pip install --system --override "$RUNNER_TEMP/overrides.txt" -e "$RUNNER_TEMP/hermes[voice]"
 
       - name: Install
         run: |

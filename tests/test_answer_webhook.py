@@ -40,6 +40,8 @@ class _Request:
 # authorization before it reached what the test is actually about. Tests that
 # exercise the outbound allowlist itself pass their own set.
 _DIALLED = {"919448678165", "14155550101"}
+# The number this suite calls in from. An inbound caller nobody listed is refused.
+_CALLERS = {"14155550100"}
 
 
 def _adapter(public_base=BASE, *, destinations=_DIALLED):
@@ -51,7 +53,7 @@ def _adapter(public_base=BASE, *, destinations=_DIALLED):
     a._calls = {}
     a._public_base = public_base
     a._insecure_no_signature = False
-    a._allowed_callers = set()
+    a._allowed_callers = set(_CALLERS)
     a._allowed_destinations = set(destinations)
     return a
 
@@ -265,6 +267,13 @@ class OutboundDirectionTests(unittest.TestCase):
             "inbound", allowed={"919448678165"}, destinations={"14155550100"},
         )
         self.assertIn("not authorised to reach", resp.text)
+
+    def test_with_no_inbound_list_the_caller_is_told_rather_than_left_in_silence(self):
+        with patch.dict("os.environ", {"GATEWAY_ALLOW_ALL_USERS": "", "GATEWAY_ALLOWED_USERS": ""}):
+            a, resp = self._answer_with("inbound", allowed=set())
+        self.assertIn("not authorised to reach", resp.text)
+        self.assertNotIn("<Stream", resp.text)
+        self.assertNotIn("cu-out-1", a._callers)
 
     def test_an_allowed_destination_is_answered(self):
         _a, resp = self._answer_with("outbound", allowed={self.THEM})

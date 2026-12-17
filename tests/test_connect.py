@@ -506,15 +506,41 @@ class SpeechWarmUpTests(unittest.TestCase):
         self.assertEqual(len(called), 1, "the whole-file path was not exercised")
         self.assertTrue(called[0][0], "warmed with empty text")
 
-    def test_no_streaming_provider_is_not_an_error(self):
+    def test_no_streaming_provider_warms_the_path_it_falls_back_to(self):
+        called: list = []
+
+        def _fake(text=None, output_path=None, **kw):
+            called.append(text)
+            pathlib.Path(output_path).write_bytes(b"\x00" * 64)
+            return "ok"
+
         async def go():
             a = _adapter()
             a._streaming_tts_enabled = True
             import tools.tts_streaming as ts
-            with patch.object(ts, "resolve_streaming_provider", lambda _cfg: None):
-                await a._warm_up_speech()  # must simply return
+            import tools.tts_tool as tt
+            with (
+                patch.object(ts, "resolve_streaming_provider", lambda _cfg: None),
+                patch.object(tt, "text_to_speech_tool", _fake),
+            ):
+                await a._warm_up_speech()
 
         asyncio.run(go())
+        self.assertEqual(len(called), 1)
+
+    def test_no_audio_is_a_warning_because_nothing_else_reports_it(self):
+        """Hermes returns the failure rather than raising it, so this once logged
+        "text-to-speech is warm (whole-file, 0 bytes discarded)"."""
+        async def go():
+            a = _adapter()
+            import tools.tts_tool as tt
+            failed = '{"success": false, "error": "No TTS provider available."}'
+            with patch.object(tt, "text_to_speech_tool", lambda **kw: failed):
+                await a._warm_up_speech()
+
+        with self.assertLogs(adapter.logger, level="WARNING") as captured:
+            asyncio.run(go())
+        self.assertIn("No TTS provider available", "\n".join(captured.output))
 
     def test_a_failing_provider_is_never_fatal(self):
         class _Boom:
@@ -767,8 +793,8 @@ class AllowlistFormatWarningTests(unittest.TestCase):
     replied, and the only trace was an ``Unauthorized user`` line from a
     different subsystem. It cost a live call on 2026-08-28.
 
-    The plugin now owns the access decision, so the gateway runs no literal
-    comparison of its own and the plus is cosmetic. Startup still names it,
+    The plugin now gives the gateway the stripped form to compare against, so the
+    plus is cosmetic. Startup still names it,
     because digits only is the documented form and a silent difference between
     what was written and what matched is worth one line.
     """
