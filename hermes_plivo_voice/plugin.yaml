@@ -45,8 +45,8 @@ optional_env:
     prompt: "Media server port (default 8791)"
     password: false
   - name: PLIVO_VOICE_ALLOWED_USERS
-    description: "Comma-separated numbers allowed to call the agent, digits only. Empty allows all. Governs inbound only and does not grant outbound. The caller's number is not verified, so anyone who knows an allowed number can dial in as that number."
-    prompt: "Allowed caller numbers (or empty for all)"
+    description: "Comma-separated numbers allowed to call the agent, digits only. Empty turns every caller away unless Hermes' own gateway settings admit them. Governs inbound only and does not grant outbound. The caller's number is not verified, so anyone who knows an allowed number can dial in as that number."
+    prompt: "Numbers that may call the agent (empty to refuse all)"
     password: false
   - name: PLIVO_VOICE_ALLOWED_DESTINATIONS
     description: "Comma-separated numbers the agent is allowed to call, digits only. Empty refuses every outbound call. Independent of the inbound list."

@@ -67,18 +67,33 @@ async def _answer_url_serves(url: str) -> Result:
     )
 
 
-def _speech() -> List[Result]:
-    out: List[Result] = []
+def _text_to_speech() -> Result:
+    """Speak one word, because a configured provider is not a working one.
+
+    Hermes drops a reply it cannot synthesize without logging an error, so a
+    caller hears silence and nothing says why.
+    """
     streaming = utils.env("PLIVO_VOICE_STREAMING_TTS").lower() in ("true", "1", "yes")
-    if streaming:
-        out.append((OK, "text-to-speech", "streaming, so no ffmpeg needed"))
-    elif shutil.which("ffmpeg"):
-        out.append((OK, "text-to-speech", "whole-file path, ffmpeg present"))
-    else:
-        out.append((FAIL, "text-to-speech", (
+    if not streaming and not shutil.which("ffmpeg"):
+        return FAIL, "text-to-speech", (
             "whole-file path needs ffmpeg and it is not on PATH. Either install it "
             "or set PLIVO_VOICE_STREAMING_TTS=true"
-        )))
+        )
+    try:
+        spoken_by, size = setup.synthesize_sample(streaming=streaming)
+    except Exception as exc:
+        reason = " ".join(str(exc).split())[:300] or type(exc).__name__
+        return FAIL, "text-to-speech", f"no audio came back, so callers hear silence. {reason}"
+    if streaming and spoken_by == setup.WHOLE_FILE and not shutil.which("ffmpeg"):
+        return FAIL, "text-to-speech", (
+            "the provider cannot stream, and the whole-file path it falls back to needs "
+            "ffmpeg, which is not on PATH"
+        )
+    return OK, "text-to-speech", f"spoke a test word ({spoken_by}, {size} bytes)"
+
+
+def _speech() -> List[Result]:
+    out: List[Result] = [_text_to_speech()]
     try:
         from . import audio_utils
         audio_utils.make_endpointer(16000)
@@ -89,13 +104,18 @@ def _speech() -> List[Result]:
 
 
 def _allowlist() -> Result:
-    from .adapter import allowed_callers_setting
+    from .adapter import allowed_callers_setting, allowed_destinations_setting
 
     entries = [n.strip() for n in allowed_callers_setting().split(",") if n.strip()]
     if not entries:
-        return WARN, "inbound allowlist", (
-            f"{setup.ALLOWED_USERS_ENV} is unset, so any caller reaches the agent"
+        detail = f"{setup.ALLOWED_USERS_ENV} is unset, so {setup.describe_unlisted_callers()}"
+        # An install that only places calls has no use for the inbound list.
+        usable = (
+            setup.gateway_admits("")
+            or utils.env("GATEWAY_ALLOWED_USERS")
+            or allowed_destinations_setting()
         )
+        return (WARN if usable else FAIL), "inbound allowlist", detail
     if "*" in entries:
         return FAIL, "inbound allowlist", (
             f"{setup.ALLOWED_USERS_ENV} contains a bare *, which is matched literally and "
@@ -105,10 +125,10 @@ def _allowlist() -> Result:
 
 
 def _destinations() -> Result:
-    """Outbound is reported separately because its empty default is the opposite.
+    """Outbound is reported separately because the two lists are independent.
 
-    An unset inbound list admits everyone, while an unset outbound list refuses
-    everyone, so collapsing the two into one row would have to describe both.
+    Each list governs one direction and neither grants the other, so collapsing
+    the two into one row would have to describe both.
     """
     from .adapter import allowed_destinations_setting
 

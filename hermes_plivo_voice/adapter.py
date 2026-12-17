@@ -719,8 +719,8 @@ class PlivoVoiceAdapter(BasePlatformAdapter):
         # is the real gate.
         self._allowed_callers = _parse_numbers(allowed_callers_setting())
         # Independent of the inbound list, and deliberately asymmetric on empty.
-        # Empty inbound admits every caller, which is what makes a fresh install
-        # answer the phone at all. Empty outbound refuses every call.
+        # Empty inbound leaves the decision to the gateway's own settings, which
+        # refuse a caller nobody listed. Empty outbound refuses every call.
         self._allowed_destinations = _parse_numbers(allowed_destinations_setting())
         # token -> (monotonic expiry, whether a stream has claimed it)
         self._stream_tokens: Dict[str, tuple] = {}
@@ -848,43 +848,22 @@ class PlivoVoiceAdapter(BasePlatformAdapter):
         the reply path reads and changes nothing about how a reply is produced.
         """
         try:
-            loop = asyncio.get_running_loop()
-            if self._streaming_tts_enabled:
-                from tools.tts_streaming import resolve_streaming_provider
-                from tools.tts_tool import _load_tts_config
-
-                streamer = resolve_streaming_provider(_load_tts_config())
-                if streamer is None:
-                    logger.debug("[plivo_voice] no streaming voice to warm")
-                    return
-
-                def _drain() -> int:
-                    return sum(len(chunk) for chunk in streamer.stream("ok"))
-
-                sent = await loop.run_in_executor(None, _drain)
-                label = type(streamer).__name__
-            else:
-                # Streaming is declined by default, so the reply arrives as a
-                # file. Warming the streaming client would open a connection the
-                # reply path never uses.
-                from tools.tts_tool import text_to_speech_tool
-
-                def _synthesise() -> int:
-                    with tempfile.TemporaryDirectory() as tmp:
-                        out = os.path.join(tmp, "warm.mp3")
-                        text_to_speech_tool(text="ok", output_path=out)
-                        return os.path.getsize(out) if os.path.exists(out) else 0
-
-                sent = await loop.run_in_executor(None, _synthesise)
-                label = "whole-file"
+            label, sent = await asyncio.get_running_loop().run_in_executor(
+                None, lambda: setup.synthesize_sample(streaming=self._streaming_tts_enabled),
+            )
             logger.info(
                 "[plivo_voice] text-to-speech is warm (%s, %d bytes discarded)", label, sent,
             )
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            # A cold provider only means the first reply pays the cost.
-            logger.debug("[plivo_voice] text-to-speech warm-up skipped: %s", exc)
+            # Not fatal, since the provider may recover before anyone calls. Loud,
+            # because a provider that stays broken answers every caller with
+            # silence and leaves no other trace.
+            logger.warning(
+                "[plivo_voice] text-to-speech produced no audio, so callers will hear "
+                "silence until it works: %s", exc,
+            )
 
     async def _warm_up_recognition(self) -> None:
         """Load the speech-to-text model before the first caller needs it.
@@ -1391,9 +1370,8 @@ class PlivoVoiceAdapter(BasePlatformAdapter):
             )
         else:
             logger.info(
-                "[plivo_voice] %s is unset, so any caller who dials the number reaches the "
-                "agent and spends model tokens. Set it to a comma-separated list of numbers "
-                "for anything beyond a demo.", setup.ALLOWED_USERS_ENV,
+                "[plivo_voice] %s is unset, so %s", setup.ALLOWED_USERS_ENV,
+                setup.describe_unlisted_callers(),
             )
         if self._allowed_destinations:
             logger.info(
@@ -1410,10 +1388,9 @@ class PlivoVoiceAdapter(BasePlatformAdapter):
             (setup.ALLOWED_USERS_ENV, self._allowed_callers),
             (setup.ALLOWED_DESTINATIONS_ENV, self._allowed_destinations),
         ):
-            # A plus is now cosmetic. This plugin compares with it stripped, and
-            # since it owns the access decision the gateway no longer runs a
-            # literal comparison of its own, which is what used to answer the
-            # call and then refuse the session.
+            # A plus is cosmetic. This plugin compares with it stripped, and
+            # resolved_allowlist_user_ids gives the gateway the stripped form for
+            # the literal comparison it runs itself.
             if prefixed := sorted(n for n in numbers if n.startswith("+")):
                 logger.info(
                     "[plivo_voice] %s has %d entry(s) written with a leading plus (%s). They "
@@ -1457,6 +1434,29 @@ class PlivoVoiceAdapter(BasePlatformAdapter):
         """
         return "allowlist" if self.enforces_own_access_policy else "open"
 
+    @property
+    def _dm_policy(self) -> str:
+        """The name the gateway reads. ``dm_policy`` alone is never looked at."""
+        return self.dm_policy
+
+    def resolved_allowlist_user_ids(self) -> set:
+        """Both lists in the form Plivo reports a number, for the gateway.
+
+        The gateway compares the raw ``PLIVO_VOICE_ALLOWED_USERS`` entries against
+        the caller literally, so ``+14155550100`` never matches the
+        ``14155550100`` Plivo sends. The call is answered and every turn is then
+        refused, which the caller hears as silence. It adds whatever this returns
+        to the list it compares against.
+
+        Destinations are included because the gateway holds an outbound call to
+        the inbound list too. That lets nobody extra in, since the answer webhook
+        has already checked the number against the list for its direction.
+        """
+        return {
+            digits for n in self._allowed_callers | self._allowed_destinations
+            if (digits := n.lstrip("+"))
+        }
+
     def _caller_allowed(self, caller: str, *, outbound: bool = False) -> bool:
         """Whether this number is permitted in this direction.
 
@@ -1472,7 +1472,10 @@ class PlivoVoiceAdapter(BasePlatformAdapter):
         else:
             allowed = self._allowed_callers
             if not allowed:
-                return True
+                # The gateway refuses a caller nobody listed, after the call is
+                # connected and without a word. Asking the same question here
+                # turns that silence into a spoken refusal.
+                return setup.gateway_admits(caller)
         # Plivo reports digits with no plus. Comparing with it stripped on both
         # sides accepts an entry written either way.
         return caller in allowed or caller.lstrip("+") in {n.lstrip("+") for n in allowed}

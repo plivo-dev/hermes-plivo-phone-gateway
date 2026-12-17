@@ -59,6 +59,39 @@ ALLOWED_USERS_ENV = "PLIVO_VOICE_ALLOWED_USERS"
 # money and rings a stranger, where an unexpected inbound call only spends
 # tokens.
 ALLOWED_DESTINATIONS_ENV = "PLIVO_VOICE_ALLOWED_DESTINATIONS"
+
+
+def gateway_admits(caller: str) -> bool:
+    """Whether Hermes' own settings admit a caller this plugin does not list.
+
+    With no list of its own to consult, the gateway falls back to these two and
+    then refuses. Compared literally, because the gateway does, and a yes here
+    that the gateway turns into a no is a call that connects to silence.
+    """
+    if env("GATEWAY_ALLOW_ALL_USERS").lower() in ("true", "1", "yes"):
+        return True
+    shared = {n.strip() for n in env("GATEWAY_ALLOWED_USERS").split(",") if n.strip()}
+    return "*" in shared or bool(caller and caller in shared)
+
+
+def describe_unlisted_callers() -> str:
+    """What happens to an inbound caller while ``ALLOWED_USERS_ENV`` is unset."""
+    if gateway_admits(""):
+        return (
+            "any caller reaches the agent, because Hermes is set to allow every user. "
+            f"Set {ALLOWED_USERS_ENV} to limit who can call"
+        )
+    if env("GATEWAY_ALLOWED_USERS"):
+        return (
+            "only numbers in GATEWAY_ALLOWED_USERS can call the agent, written the way "
+            "Plivo sends them, digits only. Every other caller is turned away"
+        )
+    return (
+        "every incoming call is turned away. Set it to a comma-separated list of the "
+        "numbers that may call the agent"
+    )
+
+
 WS_PATH = "/plivo/voice/ws"
 # Unauthenticated by design and reachable through the public URL, so it returns
 # a fixed string and nothing about the account, the number, or live calls.
@@ -241,6 +274,43 @@ def _unusable_web_backends() -> list:
         if backend and not _is_backend_available(backend):
             unusable.append(f"{capability} via {backend}")
     return unusable
+
+
+WHOLE_FILE = "whole-file"
+
+
+def synthesize_sample(*, streaming: bool) -> Tuple[str, int]:
+    """Speak one word through the path a reply takes, and discard the audio.
+
+    Returns what spoke it and how many bytes came back. Raises when no audio did,
+    because Hermes reports a missing or failing provider in its return value
+    rather than by raising, and a reply that fails that way is dropped in silence.
+    """
+    if streaming:
+        from tools.tts_streaming import resolve_streaming_provider
+        from tools.tts_tool import _load_tts_config
+
+        streamer = resolve_streaming_provider(_load_tts_config())
+        if streamer is not None:
+            size = sum(len(chunk) for chunk in streamer.stream("ok"))
+            if not size:
+                raise RuntimeError(f"{type(streamer).__name__} returned no audio")
+            return type(streamer).__name__, size
+        # A provider that cannot stream is spoken through the whole-file path.
+
+    from tools.tts_tool import text_to_speech_tool
+
+    with tempfile.TemporaryDirectory() as tmp:
+        result = text_to_speech_tool(text="ok", output_path=os.path.join(tmp, "sample.mp3"))
+        # Summed over the directory, since a provider may pick its own extension.
+        size = sum(f.stat().st_size for f in Path(tmp).rglob("*") if f.is_file())
+    if not size:
+        try:
+            reason = json.loads(result).get("error")
+        except (TypeError, ValueError, AttributeError):
+            reason = None
+        raise RuntimeError(reason or "the provider returned no audio")
+    return WHOLE_FILE, size
 
 
 def check_tts_latency(*, streaming_enabled: bool) -> None:
