@@ -1,5 +1,8 @@
 """Tests for the pre-flight check."""
+import json
+import pathlib
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from hermes_plivo_voice import doctor, setup
@@ -31,22 +34,43 @@ class CredentialCheckTests(unittest.TestCase):
 
 
 class AllowlistCheckTests(unittest.TestCase):
-    def _check(self, value):
+    def _check(self, value, *, destinations="", allow_all="", shared=""):
         from hermes_plivo_voice import adapter
-        with patch.object(adapter, "allowed_callers_setting", lambda: value):
+        with (
+            patch.object(adapter, "allowed_callers_setting", lambda: value),
+            patch.object(adapter, "allowed_destinations_setting", lambda: destinations),
+            patch.dict("os.environ", {
+                "GATEWAY_ALLOW_ALL_USERS": allow_all, "GATEWAY_ALLOWED_USERS": shared,
+            }),
+        ):
             return doctor._allowlist()
 
     def test_digits_only_passes(self):
         self.assertEqual(self._check("919448678165")[0], doctor.OK)
 
     def test_a_leading_plus_passes_now_that_the_plugin_owns_the_decision(self):
-        """The plugin compares with the plus stripped, and the gateway no longer
-        runs a literal comparison of its own, so a plus is cosmetic rather than
-        the cause of a call that connects and never replies."""
+        """The plugin compares with the plus stripped and hands the gateway the
+        stripped form, so a plus is cosmetic rather than the cause of a call that
+        connects and never replies. test_gateway_authorization checks that."""
         self.assertEqual(self._check("+919448678165")[0], doctor.OK)
 
-    def test_an_empty_allowlist_warns_rather_than_fails(self):
-        self.assertEqual(self._check("")[0], doctor.WARN)
+    def test_no_list_at_all_fails_because_every_caller_is_turned_away(self):
+        state, _, detail = self._check("")
+        self.assertEqual(state, doctor.FAIL)
+        self.assertIn("turned away", detail)
+
+    def test_an_outbound_only_install_is_warned_rather_than_failed(self):
+        self.assertEqual(self._check("", destinations="919448678165")[0], doctor.WARN)
+
+    def test_a_gateway_open_to_everyone_warns_that_anyone_can_call(self):
+        state, _, detail = self._check("", allow_all="true")
+        self.assertEqual(state, doctor.WARN)
+        self.assertIn("any caller reaches the agent", detail)
+
+    def test_the_shared_gateway_list_warns_rather_than_fails(self):
+        state, _, detail = self._check("", shared="14155550100")
+        self.assertEqual(state, doctor.WARN)
+        self.assertIn("GATEWAY_ALLOWED_USERS", detail)
 
     def test_a_mixed_allowlist_passes(self):
         self.assertEqual(self._check("919448678165,+14155550100")[0], doctor.OK)
@@ -57,8 +81,79 @@ class AllowlistCheckTests(unittest.TestCase):
         self.assertIn("matches no number", detail)
 
 
+class TextToSpeechCheckTests(unittest.TestCase):
+    """A provider that is configured and does not work must not read as ok.
+
+    Hermes reports a missing provider in the tool's return value rather than by
+    raising, so the check has to look at the audio. No test here reaches a real
+    provider.
+    """
+
+    def _check(self, *, tool=None, streamer=None, streaming="", ffmpeg="/usr/bin/ffmpeg"):
+        import tools.tts_streaming as ts
+        import tools.tts_tool as tt
+
+        def _unexpected(**_kw):
+            raise AssertionError("the whole-file path was not expected to run")
+
+        with (
+            patch.object(tt, "text_to_speech_tool", tool or _unexpected),
+            patch.object(ts, "resolve_streaming_provider", lambda _cfg: streamer),
+            patch.object(doctor.shutil, "which", lambda _name: ffmpeg),
+            patch.dict("os.environ", {"PLIVO_VOICE_STREAMING_TTS": streaming}),
+        ):
+            return doctor._text_to_speech()
+
+    @staticmethod
+    def _speaks(text=None, output_path=None, **_kw):
+        pathlib.Path(output_path).with_suffix(".ogg").write_bytes(b"\x00" * 64)
+        return json.dumps({"success": True})
+
+    @staticmethod
+    def _no_provider(**_kw):
+        return json.dumps({"success": False, "error": "No TTS provider available."})
+
+    def test_audio_coming_back_passes(self):
+        state, _, detail = self._check(tool=self._speaks)
+        self.assertEqual(state, doctor.OK)
+        self.assertIn("64 bytes", detail)
+
+    def test_a_missing_provider_fails_and_says_why(self):
+        state, _, detail = self._check(tool=self._no_provider)
+        self.assertEqual(state, doctor.FAIL)
+        self.assertIn("No TTS provider available", detail)
+
+    def test_a_provider_that_raises_fails(self):
+        def _boom(**_kw):
+            raise RuntimeError("provider\ndown")
+
+        state, _, detail = self._check(tool=_boom)
+        self.assertEqual(state, doctor.FAIL)
+        self.assertIn("provider down", detail)
+
+    def test_a_working_streamer_passes(self):
+        streamer = SimpleNamespace(stream=lambda _text: iter([b"\x00" * 32]))
+        self.assertEqual(self._check(streamer=streamer, streaming="true")[0], doctor.OK)
+
+    def test_a_streamer_that_yields_nothing_fails(self):
+        streamer = SimpleNamespace(stream=lambda _text: iter([]))
+        self.assertEqual(self._check(streamer=streamer, streaming="true")[0], doctor.FAIL)
+
+    def test_streaming_without_a_streamer_is_checked_on_the_path_it_falls_back_to(self):
+        self.assertEqual(
+            self._check(tool=self._no_provider, streaming="true")[0], doctor.FAIL)
+        self.assertEqual(self._check(tool=self._speaks, streaming="true")[0], doctor.OK)
+        self.assertEqual(
+            self._check(tool=self._speaks, streaming="true", ffmpeg=None)[0], doctor.FAIL)
+
+    def test_missing_ffmpeg_fails_without_calling_the_provider(self):
+        state, _, detail = self._check(ffmpeg=None)
+        self.assertEqual(state, doctor.FAIL)
+        self.assertIn("ffmpeg", detail)
+
+
 class DestinationCheckTests(unittest.TestCase):
-    """Outbound is reported separately because its empty default is the opposite."""
+    """Outbound is reported separately because the two lists are independent."""
 
     def _check(self, value):
         from hermes_plivo_voice import adapter
